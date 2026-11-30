@@ -304,6 +304,7 @@
     guide: null, // 처음 안내: null(아직 첫 책 전), GUIDE_STEPS 중 하나, 'done'
     opened: false, // 문 밖 마을과 가구 상점이 열렸나(UNLOCK)
     goal: 0,       // 올해 목표 권수(0이면 안 정함)
+    wish: [],      // 읽고 싶은 책(아직 안 읽음. 책장이 아니라 책상 옆 더미에)
   });
   // 첫 책을 꽂은 뒤 차례로 알려 주는 것. 'shelf'는 저장하지 않는다(다시 열면 걷기부터)
   const GUIDE_STEPS = ['walk', 'decor', 'read'];
@@ -378,7 +379,7 @@
         sec: Number.isFinite(+b.sec) && +b.sec > 0 ? Math.min(36e6, Math.round(+b.sec)) : 0, // 읽은 시간(초)
         // 읽은 기록: [날짜, 초]. 책 읽기로 잰 것만 남는다(이 칸이 생기기 전에 잰 시간은 합계 sec에만 있다)
         log: (Array.isArray(b.log) ? b.log : []).filter(x => Array.isArray(x) && /^\d{4}-\d{2}-\d{2}$/.test(x[0]) && +x[1] > 0)
-          .slice(-100).map(x => [x[0], Math.min(86400, Math.round(+x[1]))]),
+          .slice(-100).map(x => [x[0], Math.min(86400, Math.round(+x[1])), typeof x[2] === 'string' ? x[2].slice(0, 30) : '']), // [날짜, 초, 읽은 곳]
         at: Number.isFinite(+b.at) && +b.at > 0 ? Math.min(3000, Math.round(+b.at)) : null, // 어디까지 읽었나(쪽)
         review: typeof b.review === 'string' ? b.review.slice(0, 2000) : '',
         quotes: (Array.isArray(b.quotes) ? b.quotes : [])
@@ -395,6 +396,12 @@
     s.guide = GUIDE_STEPS.includes(d.guide) || d.guide === 'done' ? d.guide : s.books.length ? 'done' : null;
     // 예전 저장(안내 칸이 없던 때)에 책이 있으면 이미 쓰던 사람이라 처음부터 열어 둔다
     s.goal = Number.isInteger(+d.goal) && +d.goal > 0 && +d.goal <= 1000 ? +d.goal : 0;
+    s.wish = (Array.isArray(d.wish) ? d.wish : []).filter(w => w && typeof w.title === 'string' && w.title.trim()).slice(0, 300).map(w => ({
+      id: typeof w.id === 'string' && w.id ? w.id.slice(0, 40) : uid(), title: w.title.trim().slice(0, 80), author: typeof w.author === 'string' ? w.author.slice(0, 60) : '',
+      pages: +w.pages > 0 ? Math.min(3000, Math.round(+w.pages)) : null, isbn: typeof w.isbn === 'string' && /^(\d{9}[\dXx]|\d{13})$/.test(w.isbn) ? w.isbn : '',
+      cover: typeof w.cover === 'string' && /^ol:\d{1,12}$/.test(w.cover) ? w.cover : '', from: typeof w.from === 'string' ? w.from.slice(0, 30) : '',
+      added: /^\d{4}-\d{2}-\d{2}$/.test(w.added) ? w.added : today(),
+    }));
     s.opened = d.opened === true || s.books.filter(b => !b.sample).length >= UNLOCK || (d.guide === undefined && s.books.length > 0);
     if (d.days && typeof d.days === 'object') {
       Object.entries(d.days).slice(-800).forEach(([k, v]) => {
@@ -403,7 +410,7 @@
     }
     // 재던 시간은 멈춘 채로 이어 받는다
     if (d.timer && Number.isFinite(+d.timer.acc) && s.books.some(b => b.id === d.timer.id)) {
-      s.timer = { id: d.timer.id, acc: Math.max(0, Math.round(+d.timer.acc)), t0: null };
+      s.timer = { id: d.timer.id, acc: Math.max(0, Math.round(+d.timer.acc)), t0: null, place: typeof d.timer.place === 'string' ? d.timer.place.slice(0, 30) : '' };
     }
     return s;
   }
@@ -678,10 +685,13 @@
   document.addEventListener('room:pick', e => {
     if (e.detail.kind === 'book') openPages(e.detail.id);
     else if (e.detail.kind === 'more') addCase();
-    else if (e.detail.kind === 'door') { if (isOpen()) goTown(); else lockedDoor(); }
+    else if (e.detail.kind === 'door') {
+      if (state.floor && state.floor.n > 1) { goFloor(1); return; } // 도서관 위층의 문은 계단: 1층으로 내려간다(밖으로는 1층에서만)
+      if (isOpen()) goTown(); else lockedDoor();
+    }
     else if (e.detail.kind === 'search') openSrch();
     else if (e.detail.kind === 'lift') openLift();
-    else if (e.detail.kind === 'log') ACTS.log(); // 책상의 탁상 달력
+    else if (e.detail.kind === 'log') ACTS.log(); // 책상의 탁상 달력, 읽고 싶은 책 더미
     else if (e.detail.kind === 'read') { // 소파 앞의 "책 읽기": 멈춰 둔 책이 있으면 이어 읽고, 없으면 고르는 창
       const t = home.timer;
       if (t && timerBook()) { if (!t.t0) pauseRead(); else sit(true); }
@@ -1299,7 +1309,7 @@
     $('#pg-log').hidden = !b.sec && !log.length;
     $('#pg-log-sum').textContent = b.sec ? span(b.sec) : '';
     const md = k => { const [, m, d] = k.split('-'); return `${+m}월 ${+d}일`; };
-    $('#pg-log-list').replaceChildren(...log.slice(-5).reverse().map(([d, sec]) => el('li', null, el('span', null, md(d)), el('b', null, span(sec)))));
+    $('#pg-log-list').replaceChildren(...log.slice(-5).reverse().map(([d, sec, place]) => el('li', null, el('span', null, md(d) + (place ? ` · ${place}` : '')), el('b', null, span(sec)))));
     const logged = log.reduce((a, x) => a + x[1], 0);
     $('#pg-log-note').hidden = !(b.sec > logged + 30);
     $('#pg-log-note').textContent = log.length ? '그 전에 잰 시간은 날짜 없이 합계에만 있어.' : '날짜별 기록은 이번부터 남아. 지금까지는 합계만 있어.';
@@ -1339,11 +1349,14 @@
     $('#pg-review-wrap').hidden = ro;
     $('#pg-quoteform').hidden = ro;
     $('#pg-edit').hidden = ro;
-    $('#pg-go').hidden = ro;
+    $('#pg-go').hidden = false;
+    $('#pg-read').hidden = ro;
+    $('#pg-wish').hidden = !ro; // 도서관·이웃 서재의 책은 내 읽고 싶은 책에 담을 수 있다
+    $('#pg-wish').onclick = () => addWish({ title: b.title, author: b.author, pages: b.pages, isbn: b.isbn, cover: b.cover }, visiting ? visiting.name : '');
     const timing = !ro && !!home.timer && home.timer.id === b.id;
     $('#pg-read').textContent = timing ? '시간 재는 중' : '이 책 읽기';
     $('#pg-read').disabled = timing;
-    $('#pg-done').hidden = !b.reading;
+    $('#pg-done').hidden = ro || !b.reading;
     $('#pg-review').value = b.review;
     const read = $('#pg-review-read');
     read.hidden = !ro;
@@ -1658,7 +1671,7 @@
     if (!b) return;
     const t = home.timer;
     if (t && t.id !== id && timerBook()) { openStop(); return; } // 다른 책을 재던 중이면 그것부터 정리한다
-    home.timer = { id, acc: t && t.id === id ? timerSec() : 0, t0: Date.now() };
+    home.timer = { id, acc: t && t.id === id ? timerSec() : 0, t0: Date.now(), place: inTown ? '공원' : visiting ? visiting.name : '내 방' };
     saveHome();
     renderRead();
     tickOn();
@@ -1697,7 +1710,7 @@
       const sec = Math.round(t.acc);
       const d = today();
       b.sec = (b.sec || 0) + sec;
-      b.log = [...(b.log || []), [d, sec]].slice(-100);
+      b.log = [...(b.log || []), [d, sec, t.place || '']].slice(-100);
       home.days[d] = (home.days[d] || 0) + sec;
       const at = parseInt($('#stop-at').value, 10);
       if (b.reading && at > 0) b.at = Math.min(b.pages || 3000, at);
@@ -1768,6 +1781,98 @@
      읽은 날은 시간을 잰 날(days)과 책을 다 읽은 날을 합친 것이다. 오늘 아직 안 읽었으면 어제까지 이어진 날을 센다. */
   const dayMs = 864e5;
   const noon = k => Date.parse(`${k}T12:00:00`);
+  /* ---------- 읽고 싶은 책: 아직 안 읽은 책을 담아 둔다(책장에 안 꽂고 책상 옆 더미에). 도서관·이웃 서재의 책도 담을 수 있다 ---------- */
+  function addWish(w, from) {
+    if (home.wish.some(x => x.title === w.title && (x.author || '') === (w.author || ''))) { slip({ text: `${w.title}, 이미 읽고 싶은 책에 있어.` }); return false; }
+    home.wish.push({ id: uid(), title: w.title, author: w.author || '', pages: w.pages || null, isbn: w.isbn || '', cover: w.cover || '', from: from || '', added: today() });
+    saveHome();
+    render();
+    slip({ text: `${w.title}, 읽고 싶은 책에 담았어. 내 방 책상 옆에 쌓여 있고, 기록 창에서 읽기 시작할 수 있어.` });
+    return true;
+  }
+  function startWish(id) { // 읽기 시작: 책장에 "읽는 중"으로 꽂고 더미에서 뺀다
+    if (visiting || inTown) return;
+    const i = home.wish.findIndex(w => w.id === id);
+    if (i < 0) return;
+    const w = home.wish[i], where = firstFree() || 'desk';
+    const b = { id: uid(), n: ++home.seq, title: w.title, author: w.author, pages: w.pages, read: today(), color: 'auto', memo: '', rating: 0, isbn: w.isbn, src: w.isbn || w.cover ? 'ol' : '',
+      cover: w.cover, reading: true, sec: 0, at: null, review: '', quotes: [], where, pos: nextPos(), sample: false, log: [] };
+    home.books.push(b);
+    home.wish.splice(i, 1);
+    saveHome();
+    if (dlgLog.open) dlgLog.close();
+    render(new Map([[b.id, 200]]));
+    slip({ text: `${b.title}, 읽는 중으로 ${placeName(where)}에 꽂았어. 책 읽기를 누르면 시간을 재.` });
+  }
+  function renderWish() {
+    const box = $('#wish');
+    box.hidden = !!visiting;
+    if (visiting) return;
+    $('#wish-n').textContent = home.wish.length ? `${home.wish.length}권` : '';
+    $('#wish-empty').hidden = home.wish.length > 0;
+    $('#wish-list').replaceChildren(...home.wish.slice().reverse().map(w => el('li', null,
+      w.cover ? el('img', { class: 'wish__cover', src: coverUrl(w.cover, 'S'), alt: '', loading: 'lazy' }) : el('i', { class: 'wish__cover' }),
+      el('div', null, el('b', null, w.title), el('span', null, [w.author, w.from ? `${w.from}에서 담음` : ''].filter(Boolean).join(' · '))),
+      el('button', { type: 'button', class: 'btn', 'data-wish-start': w.id }, '읽기 시작'),
+      el('button', { type: 'button', class: 'link', 'data-wish-drop': w.id }, '빼기'))));
+  }
+  $('#wish-list').addEventListener('click', e => {
+    const a = e.target.closest('[data-wish-start]'), d = e.target.closest('[data-wish-drop]');
+    if (a) startWish(a.dataset.wishStart);
+    if (d) { home.wish = home.wish.filter(w => w.id !== d.dataset.wishDrop); saveHome(); render(); renderWish(); }
+  });
+  // 책 꽂기 창에서: 아직 안 읽은 책이면 꽂지 않고 담는다
+  $('#wish-add').addEventListener('click', () => {
+    const title = F('title').value.trim();
+    if (!title) { setTitleError(true); F('title').focus(); return; }
+    const from = picked && picked.title === title ? picked : null, p = parseInt(F('pages').value, 10);
+    if (addWish({ title, author: F('author').value.trim(), pages: p > 0 ? Math.min(3000, p) : null, isbn: from ? from.isbn : '', cover: from ? from.cover : '' }, '')) dlgBook.close();
+  });
+
+  /* ---------- 다른 기록 붙여 넣기: 엑셀이나 다른 앱에서 복사한 줄(제목, 지은이, 다 읽은 날, 별점, 쪽수) ---------- */
+  const dlgPaste = $('#dlg-paste');
+  function parsePaste(text) {
+    const out = [];
+    String(text || '').split(/\r?\n/).forEach(line => {
+      if (!line.trim()) return;
+      const cols = (line.includes('\t') ? line.split('\t') : line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)).map(c => c.replace(/^\s*"|"\s*$/g, '').trim());
+      if (/^(제목|title|책\s*제목)$/i.test(cols[0])) return; // 머리줄
+      const title = cols[0];
+      if (!title) return;
+      const b = { title: title.slice(0, 80), author: '', read: '', rating: 0, pages: null };
+      cols.slice(1).forEach(c => {
+        const dm = /^(\d{4})[.\-/년\s]+(\d{1,2})[.\-/월\s]+(\d{1,2})/.exec(c);
+        const num = /^★?\s*(\d+(?:\.\d+)?)\s*(점|쪽|p|페이지)?$/i.exec(c);
+        if (dm && !b.read) b.read = `${dm[1]}-${dm[2].padStart(2, '0')}-${dm[3].padStart(2, '0')}`;
+        else if (/^★+$/.test(c) && !b.rating) b.rating = Math.min(5, c.length);
+        else if (num) { const v = +num[1]; if (!b.rating && v >= 1 && v <= 5 && !/쪽|p|페이지/i.test(num[2] || '')) b.rating = Math.round(v); else if (!b.pages && v > 10 && v <= 3000) b.pages = Math.round(v); }
+        else if (!b.author && c) b.author = c.slice(0, 60);
+      });
+      out.push(b);
+    });
+    return out.slice(0, 1000);
+  }
+  function renderPaste() {
+    const list = parsePaste($('#paste-in').value);
+    $('#paste-sum').textContent = list.length ? `${list.length}권을 찾았어: ${list.slice(0, 4).map(b => b.title).join(', ')}${list.length > 4 ? ' …' : ''}` : '제목이 첫 칸에 오게 붙여 넣어 줘.';
+    $('#paste-ok').disabled = !list.length;
+  }
+  $('#paste-in').addEventListener('input', renderPaste);
+  $('#paste-ok').addEventListener('click', () => {
+    if (visiting || inTown) return;
+    const list = parsePaste($('#paste-in').value);
+    list.forEach(x => {
+      const where = firstFree() || 'desk';
+      home.books.push({ id: uid(), n: ++home.seq, title: x.title, author: x.author, pages: x.pages, read: x.read || today(), color: 'auto', memo: '', rating: x.rating || 0,
+        isbn: '', src: '', cover: '', reading: false, sec: 0, at: null, review: '', quotes: [], where, pos: nextPos(), sample: false, log: [] });
+    });
+    saveHome();
+    dlgPaste.close();
+    if (dlgLog.open) renderLog();
+    render();
+    slip({ text: `${list.length}권을 넣었어. 책장 앞쪽 빈칸부터 채웠어.` });
+  });
+
   // 올해 목표: 올해 다 읽은 책(예시 포함) 대 목표. 다음 책이 들어갈 책장에 남은 칸을 비워 보여 준다(3D)
   function goalNow() {
     if (!home.goal) return null;
@@ -1896,6 +2001,7 @@
     $('#log-sum').textContent = sum.join(' ');
     renderTally(books, done);
     renderGoal();
+    renderWish();
     $('#log-empty').hidden = !!books.length;
     $('#log-wrap').hidden = !books.length;
 
@@ -2038,6 +2144,7 @@
     view: () => { if (window.Room3D) window.Room3D.setView(window.Room3D.view === '3p' ? '1p' : '3p'); },
     sound: () => setSound($('#sound-btn').getAttribute('aria-pressed') !== 'true'),
     goal: openGoal,
+    paste: () => { $('#paste-in').value = ''; renderPaste(); dlgPaste.showModal(); },
     'decor-edit': () => { $('#dlg-decor').close(); if (window.Room3D) window.Room3D.edit(true); },
     'decor-view': () => { $('#dlg-decor').close(); if (window.Room3D) window.Room3D.setView(window.Room3D.view === '3p' ? '1p' : '3p'); },
     town: () => (isOpen() ? goTown() : lockedDoor()),
@@ -2212,6 +2319,10 @@
     get floor() { return state.floor || null; },
     // 내 방의 올해 목표: 남은 칸을 비워 둘 책장(다음 책이 들어갈 곳)
     get goal() { if (visiting || inTown) return null; const g = goalNow(); return g && g.left ? { ...g, caseId: firstFree() } : null; },
+    // 내가 읽은 시간 모두(초). 마을의 내 집 앞 나무가 이만큼 자란다
+    get totalSec() { return home.books.reduce((a, b) => a + (b.sec || 0), 0); },
+    // 내 방 책상 옆 읽고 싶은 책 더미(내 방만)
+    get wish() { return visiting || inTown ? [] : home.wish.map(w => ({ title: w.title, author: w.author, pages: w.pages, read: w.added, color: 'auto' })); },
     // 내 방 책상의 탁상 달력: 이번 달 읽은 날
     get month() {
       if (visiting || inTown) return null;

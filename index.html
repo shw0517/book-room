@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@700;800&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261201g">
+<link rel="stylesheet" href="styles.css?v=20261201h">
 </head>
 <body>
 
@@ -188,7 +188,8 @@
             <button type="button" class="btn" id="find-go">찾기</button>
           </div>
           <ul class="find__list" id="find-list" hidden></ul>
-          <p class="find__hint" id="find-hint">고르면 제목, 지은이, 쪽수와 표지를 채워 줘(표지: Open Library). 찾는 말은 Open Library로 보내져. 한국 책은 아직 안 나오는 게 많아서, 없으면 아래에 직접 적으면 돼.</p>
+          <p class="find__hint" id="find-hint">고르면 제목, 지은이, 쪽수와 표지를 채워 줘(표지: Open Library). 찾는 말은 Open Library로 보내져. 한국 책은 아직 안 나오는 게 많아서, 없으면 아래에 직접 적으면 돼. 번역서는 영어 원제로 찾으면 잘 나와(예: 일론 머스크 → Elon Musk).</p>
+          <p class="find__wish">아직 안 읽은 책이면 <button type="button" class="link" id="wish-add">읽고 싶은 책에 담기</button></p>
         </div>
 
         <label class="f">
@@ -273,6 +274,11 @@
         <div class="goal__bar" id="t-goal-bar" hidden><i></i></div>
       </div>
       <p class="log__sample" id="log-sample" hidden><span id="log-sample-text"></span> <button type="button" class="link" data-act="clear-sample">예시 치우기</button></p>
+      <section class="wish" id="wish" aria-label="읽고 싶은 책">
+        <h3>읽고 싶은 책 <span id="wish-n"></span></h3>
+        <ul class="wish__list" id="wish-list"></ul>
+        <p class="hint" id="wish-empty">아직 없어. 책 꽂기의 "읽고 싶은 책에 담기"나, 도서관·이웃 서재에서 책을 펼쳐 담을 수 있어.</p>
+      </section>
       <section class="tally" id="tally" aria-label="한눈에 보는 결산">
         <div class="tally__grid">
           <p class="tally__cell"><span id="t-month-h">이번 달</span><b id="t-month"></b><small id="t-month-sub"></small></p>
@@ -285,6 +291,7 @@
       </section>
       <p class="log__sum" id="log-sum"></p>
       <div class="log__tools">
+        <button type="button" class="btn" data-act="paste">다른 기록 붙여 넣기</button>
         <button type="button" class="btn" data-act="export">파일로 내보내기</button>
         <label class="btn" for="in-import">파일에서 불러오기</label>
         <input type="file" id="in-import" accept="application/json,.json" class="sr">
@@ -411,6 +418,7 @@
         <p class="page__stand" id="pg-stand" hidden>별 다섯 개 책이라 책상 받침대에 표지가 보이게 세워 뒀어.</p>
         <p class="page__go" id="pg-go">
           <button type="button" class="btn" id="pg-read">이 책 읽기</button>
+          <button type="button" class="btn" id="pg-wish" hidden>읽고 싶은 책에 담기</button>
           <button type="button" class="btn" id="pg-done" hidden>다 읽었어</button>
         </p>
         <div class="page__log" id="pg-log" hidden>
@@ -452,6 +460,23 @@
 </dialog>
 
 <!-- 동네 -->
+<dialog class="dlg" id="dlg-paste" aria-labelledby="paste-h">
+  <div class="dlg__in">
+    <header class="dlg__head">
+      <h2 id="paste-h">다른 기록 붙여 넣기</h2>
+      <button type="button" class="iconbtn" data-close aria-label="닫기">
+        <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </header>
+    <div class="dlg__body">
+      <p class="hint">엑셀이나 다른 독서 앱에서 책 목록을 복사해서 붙여 넣어. 한 줄에 한 권이고, 첫 칸은 제목이야. 지은이, 다 읽은 날(2025-03-01), 별점(1~5), 쪽수는 있으면 알아서 찾아.</p>
+      <textarea id="paste-in" rows="9" placeholder="데미안	헤르만 헤세	2025-03-01	5	248&#10;1984, 조지 오웰, 2025.04.12, 4"></textarea>
+      <p class="hint" id="paste-sum"></p>
+    </div>
+    <footer class="dlg__foot"><button type="button" class="btn" data-close>취소</button><button type="button" class="btn btn--primary" id="paste-ok" disabled>넣기</button></footer>
+  </div>
+</dialog>
+
 <dialog class="dlg" id="dlg-goal" aria-labelledby="goal-h">
   <form class="dlg__in" id="goal-form">
     <header class="dlg__head">
@@ -626,7 +651,7 @@
 <p class="err" id="err" role="alert" hidden></p>
 <script>
   // 이 화면이 어느 판인지. 올릴 때마다 여기와 아래 ?v= 값을 같이 바꾼다(브라우저가 예전 파일을 쓰지 않게).
-  window.BUILD = '20261201g';
+  window.BUILD = '20261201h';
   // 화면이 멈출 만한 오류가 나면 위에 글자로 띄운다. Safari처럼 콘솔을 보기 어려운 곳에서 원인을 알려고.
   addEventListener('error', e => {
     const p = document.getElementById('err');
@@ -635,7 +660,7 @@
     p.hidden = false;
   });
 </script>
-<script src="app.js?v=20261201g"></script>
-<script type="module" src="room3d.js?v=20261201g"></script>
+<script src="app.js?v=20261201h"></script>
+<script type="module" src="room3d.js?v=20261201h"></script>
 </body>
 </html>
