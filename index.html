@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@700;800&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261201e">
+<link rel="stylesheet" href="styles.css?v=20261201f">
 </head>
 <body>
 
@@ -184,7 +184,7 @@
             <button type="button" class="btn" id="find-go">찾기</button>
           </div>
           <ul class="find__list" id="find-list" hidden></ul>
-          <p class="find__hint" id="find-hint">고르면 제목, 지은이, 쪽수를 채워 줘. 찾는 말은 Open Library로 보내져. 한국 책은 아직 안 나오는 게 많아서, 없으면 아래에 직접 적으면 돼.</p>
+          <p class="find__hint" id="find-hint">고르면 제목, 지은이, 쪽수와 표지를 채워 줘(표지: Open Library). 찾는 말은 Open Library로 보내져. 한국 책은 아직 안 나오는 게 많아서, 없으면 아래에 직접 적으면 돼.</p>
         </div>
 
         <label class="f">
@@ -395,6 +395,11 @@
   <div class="dlg__in">
     <div class="spread" id="spread">
       <section class="page page--l">
+        <figure class="page__cover" id="pg-cover" hidden>
+          <img id="pg-cover-img" alt="">
+          <figcaption>표지: <a href="https://openlibrary.org" target="_blank" rel="noopener">Open Library</a></figcaption>
+        </figure>
+        <div class="page__cover-alt" id="pg-cover-alt" aria-hidden="true"><span id="pg-cover-alt-t"></span></div>
         <h2 id="pg-title"></h2>
         <p class="page__author" id="pg-author"></p>
         <p class="page__meta"><span class="stamp" id="pg-stamp"></span><span id="pg-facts"></span></p>
@@ -617,7 +622,7 @@
 <p class="err" id="err" role="alert" hidden></p>
 <script>
   // 이 화면이 어느 판인지. 올릴 때마다 여기와 아래 ?v= 값을 같이 바꾼다(브라우저가 예전 파일을 쓰지 않게).
-  window.BUILD = '20261201e';
+  window.BUILD = '20261201f';
   // 화면이 멈출 만한 오류가 나면 위에 글자로 띄운다. Safari처럼 콘솔을 보기 어려운 곳에서 원인을 알려고.
   addEventListener('error', e => {
     const p = document.getElementById('err');
@@ -626,7 +631,7 @@
     p.hidden = false;
   });
 </script>
-<script src="app.js?v=20261201e"></script>
-<script type="module" src="room3d.js?v=20261201e"></script>
+<script src="app.js?v=20261201f"></script>
+<script type="module" src="room3d.js?v=20261201f"></script>
 </body>
 </html>

@@ -372,6 +372,7 @@
         memo: typeof b.memo === 'string' ? b.memo.slice(0, 200) : '',
         rating: [1, 2, 3, 4, 5].includes(+b.rating) ? +b.rating : 0, // 별점. 0은 안 매김
         isbn: typeof b.isbn === 'string' && /^(\d{9}[\dXx]|\d{13})$/.test(b.isbn) ? b.isbn : '', // 책 찾기로 고른 책의 번호
+        cover: typeof b.cover === 'string' && /^ol:\d{1,12}$/.test(b.cover) ? b.cover : '', // 표지(지금은 Open Library 표지 번호만)
         src: typeof b.src === 'string' && /^[a-z]{1,10}$/.test(b.src) ? b.src : '', // 어디서 찾았나
         reading: b.reading === true, // 아직 읽는 중
         sec: Number.isFinite(+b.sec) && +b.sec > 0 ? Math.min(36e6, Math.round(+b.sec)) : 0, // 읽은 시간(초)
@@ -1017,9 +1018,30 @@
   /* ---------- 책 찾기 ---------- */
   // 책 정보를 받아 오는 곳. 지금은 Open Library다(열쇠 없이 되지만 한국 책은 적다).
   // 자료처를 바꿀 때는 이 함수만 바꾸면 된다. 돌려주는 모양: { title, author, pages, year, isbn, src }
+  // 표지: 그림을 복사해 두지 않고 Open Library 주소를 그대로 불러온다(약관: research/2026-12-01 책 표지 약관.md).
+  // 표지 번호(ol:123)로 부른다. 번호가 없고 Open Library에서 찾은 ISBN만 있으면 ISBN으로 한 번 불러 본다(없으면 404).
+  const coverUrl = (c, size = 'M') => (/^ol:\d+$/.test(c || '') ? `https://covers.openlibrary.org/b/id/${c.slice(3)}-${size}.jpg` : '');
+  function renderCover(b) {
+    const fig = $('#pg-cover'), img = $('#pg-cover-img'), alt = $('#pg-cover-alt');
+    const url = coverUrl(b.cover) || (b.isbn && b.src === 'ol' ? `https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg?default=false` : '');
+    const s = spec(b);
+    // 표지가 없거나 못 불러오면 제목과 색으로 그린 표지
+    alt.hidden = false;
+    alt.style.setProperty('--c', s.c);
+    alt.style.setProperty('--ink-c', s.ink);
+    $('#pg-cover-alt-t').textContent = b.title;
+    fig.hidden = true;
+    img.onload = null; img.onerror = null;
+    img.removeAttribute('src');
+    if (!url) return;
+    img.onload = () => { if (img.naturalWidth > 2) { fig.hidden = false; alt.hidden = true; } };
+    img.onerror = () => { fig.hidden = true; alt.hidden = false; };
+    img.src = url;
+  }
+
   async function searchBooks(q) {
     const url = 'https://openlibrary.org/search.json?limit=8&fields='
-      + encodeURIComponent('title,author_name,number_of_pages_median,isbn,first_publish_year') + '&q=' + encodeURIComponent(q);
+      + encodeURIComponent('title,author_name,number_of_pages_median,isbn,first_publish_year,cover_i') + '&q=' + encodeURIComponent(q);
     const ctl = new AbortController();
     const off = setTimeout(() => ctl.abort(), 12000);
     try {
@@ -1034,6 +1056,7 @@
           pages: d.number_of_pages_median > 0 ? Math.min(3000, Math.round(d.number_of_pages_median)) : null,
           year: Number.isInteger(d.first_publish_year) ? d.first_publish_year : null,
           isbn: isbns.find(x => /^\d{13}$/.test(x)) || isbns.find(x => /^\d{9}[\dXx]$/.test(x)) || '',
+          cover: Number.isInteger(d.cover_i) && d.cover_i > 0 ? `ol:${d.cover_i}` : '', // Open Library 표지 번호
           src: 'ol',
         };
       }).filter(x => x.title);
@@ -1065,7 +1088,8 @@
     if (!found) { list.replaceChildren(el('li', { class: 'find__msg' }, '지금은 찾을 수 없어. 아래에 직접 적어도 돼.')); return; }
     if (!found.length) { list.replaceChildren(el('li', { class: 'find__msg' }, '못 찾았어. 아래에 직접 적어도 돼.')); return; }
     list.replaceChildren(...found.map(x => {
-      const btn = el('button', { type: 'button', class: 'find__item' },
+      const btn = el('button', { type: 'button', class: 'find__item' + (x.cover ? ' has-cover' : '') },
+        x.cover ? el('img', { class: 'find__cover', src: coverUrl(x.cover, 'S'), alt: '', loading: 'lazy' }) : null,
         el('b', null, x.title),
         el('span', null, [x.author, x.year, x.pages ? `${num(x.pages)}쪽` : ''].filter(Boolean).join(' · ') || '지은이 모름'));
       btn.addEventListener('click', () => {
@@ -1102,6 +1126,7 @@
     // 찾아서 고른 책이면 번호를 함께 적어 둔다. 제목을 손으로 바꿨으면 뗀다.
     const from = picked && picked.title === title ? picked : editing && editing.title === title ? editing : null;
     data.isbn = from ? from.isbn || '' : '';
+    data.cover = from ? from.cover || '' : '';
     data.src = from ? from.src || '' : '';
     let where = F('where').value || 'desk';
     let fell = false;
@@ -1285,6 +1310,7 @@
       + (b.reading && b.at ? ` · ${num(b.at)}쪽까지${b.pages ? `(${Math.min(100, Math.round(b.at / b.pages * 100))}%)` : ''}` : '')
       + (b.sec ? ` · 읽은 시간 ${span(b.sec)}` : '');
     renderBookLog(b);
+    renderCover(b);
     $('#pg-memo').textContent = b.memo;
     $('#pg-memo').hidden = !b.memo;
     // 별점: 내 책은 눌러서 매기고, 남의 책은 매긴 것만 보인다

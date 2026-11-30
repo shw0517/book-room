@@ -646,6 +646,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .find__list { display: grid; gap: 4px; max-height: 236px; overflow: auto; }
 .find__list[hidden] { display: none; }
 .find__item { display: grid; gap: 2px; width: 100%; padding: 9px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--paper); text-align: left; cursor: pointer; }
+.find__item.has-cover { grid-template-columns: 38px 1fr; column-gap: 10px; }
+.find__item.has-cover > :not(.find__cover) { grid-column: 2; }
+.find__cover { grid-row: 1 / span 2; width: 38px; height: 56px; object-fit: cover; border-radius: 3px; background: var(--line); }
+/* 펼친 책의 표지(없으면 제목과 색으로 그린 표지) */
+.page__cover { margin: 0 0 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.page__cover[hidden] { display: none; }
+.page__cover img { width: 108px; max-height: 164px; object-fit: contain; border-radius: 3px; box-shadow: 0 2px 8px rgba(0,0,0,.18); background: var(--line); }
+.page__cover figcaption { font-size: 11px; color: var(--ink-2); }
+.page__cover figcaption a { color: inherit; }
+.page__cover-alt { width: 108px; height: 156px; margin-bottom: 12px; padding: 14px 10px; border-radius: 3px; background: var(--c, #6b4f2a); color: var(--ink-c, #f6ead0); font-family: "Nanum Myeongjo", serif; font-weight: 800; font-size: 14px; line-height: 1.35; box-shadow: 0 2px 8px rgba(0,0,0,.18); overflow: hidden; }
+.page__cover-alt[hidden] { display: none; }
 .find__item:hover { border-color: var(--ink); background: var(--paper-2); }
 .find__item b { font-size: 15px; font-weight: 700; }
 .find__item span { font-size: 13px; color: var(--ink-2); }
