@@ -238,6 +238,7 @@ function start() {
     rugEdge: new THREE.MeshStandardMaterial({ color: '#4c6b5e', roughness: 1 }),
     page: new THREE.MeshStandardMaterial({ color: '#efe6d2', roughness: 0.95 }),
     metal: new THREE.MeshStandardMaterial({ color: '#3a3936', roughness: 0.45, metalness: 0.6 }),
+    crt: new THREE.MeshStandardMaterial({ color: '#d8d0bc', roughness: 0.6 }), // 옛날 모니터의 누런 플라스틱
     shade: new THREE.MeshStandardMaterial({ color: '#2f6b57', roughness: 0.5, side: THREE.DoubleSide, emissive: '#ffcf8a', emissiveIntensity: 0.25 }),
     bulb: new THREE.MeshBasicMaterial({ color: '#fff0cf' }),
     pane: new THREE.MeshBasicMaterial({ color: '#e4f0ff' }),
@@ -679,6 +680,17 @@ function start() {
     kitMats.forEach(m => { const c = on ? LIB_KIT[m.name] : KIT_COLORS[m.name]; if (c) m.color.set(c); });
   }
   const isLib = () => B.theme === 'library' && place !== 'town';
+  const isPark = () => B.theme === 'park' && place !== 'town';
+  // 책 읽는 공원(예시 집 테마 'park'): 벽 대신 낮은 생울타리, 잔디, 분수, 나무, 가로등. 긴 의자에 앉아 읽는다.
+  const PARK = { fountain: [0, 0.2], trees: [[-4.9, -3.4, 'tree2'], [-2.3, -3.6, 'tree1'], [2.1, -3.7, 'tree3'], [-5.0, 2.9, 'tree2'], [4.7, -1.6, 'tree4'], [-5.1, -0.3, 'tree1']] };
+  const parkMats = {
+    hedge: new THREE.MeshStandardMaterial({ color: '#4c7a3c', roughness: 1 }),
+    sand: new THREE.MeshStandardMaterial({ color: '#cdb892', roughness: 1 }),
+    stone: new THREE.MeshStandardMaterial({ color: '#b9b2a6', roughness: 0.8 }),
+    water: new THREE.MeshStandardMaterial({ color: '#4f86a8', roughness: 0.12, metalness: 0.2 }),
+    iron: new THREE.MeshStandardMaterial({ color: '#2b2d2f', roughness: 0.5, metalness: 0.5 }),
+    lantern: new THREE.MeshStandardMaterial({ color: '#fff1cf', emissive: '#ffd58a', emissiveIntensity: 0.6, roughness: 0.6 }),
+  };
   const roomH = () => (B.theme === 'library' ? LIB.H : ROOM_H);
   const libFire = new THREE.Vector3();
   const libStair = (W, D) => ({ x0: W / 2 - LIB.shelfD - 0.78, x1: W / 2 - LIB.shelfD - 0.02, zTop: -D / 2 + LIB.deckD, n: 14, run: 3.05 });
@@ -689,8 +701,12 @@ function start() {
   };
   // 걸을 때 비켜 갈 것(벽난로, 기둥)
   function libObstacles(W, D) {
-    if (B.theme !== 'library') return [];
     const r = (id, x0, x1, z0, z1) => ({ id, raw: [x0, x1, z0, z1], rect: [x0 - 0.2, x1 + 0.2, z0 - 0.2, z1 + 0.2], front: null });
+    if (B.theme === 'park') { // 분수와 나무 밑동
+      const [fx, fz] = PARK.fountain;
+      return [r('park:fountain', fx - 1.05, fx + 1.05, fz - 1.05, fz + 1.05), ...PARK.trees.map(([x, z], i) => r('park:tree' + i, x - 0.25, x + 0.25, z - 0.25, z + 0.25))];
+    }
+    if (B.theme !== 'library') return [];
     const st = libStair(W, D);
     return [r('lib:fire', -W / 2, -W / 2 + 0.55, LIB.fireZ - 1.05, LIB.fireZ + 1.05), r('lib:stair', st.x0, st.x1, st.zTop, st.zTop + st.run),
       r('lib:globe', 3.2, 3.6, 2.0, 2.4),
@@ -1033,11 +1049,74 @@ function start() {
     });
   }
 
+  // 책 읽는 공원: 잔디, 생울타리(문 자리는 비운다), 모래 마당, 분수, 나무와 꽃, 가로등
+  function buildPark(W, D) {
+    const rnd = seeded(77);
+    const gcv = document.createElement('canvas');
+    gcv.width = gcv.height = 256;
+    const gg = gcv.getContext('2d');
+    gg.fillStyle = '#6f9d4c'; gg.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 1800; i++) { gg.fillStyle = ['#5f8d40', '#7caa56', '#6a9846', '#84b15c'][i % 4]; gg.fillRect(rnd() * 256, rnd() * 256, 2 + rnd() * 3, 2 + rnd() * 5); }
+    const gTex = new THREE.CanvasTexture(gcv);
+    gTex.colorSpace = THREE.SRGBColorSpace;
+    gTex.wrapS = gTex.wrapT = THREE.RepeatWrapping;
+    gTex.repeat.set(W / 2, D / 2);
+    const gMat = new THREE.MeshStandardMaterial({ map: gTex, roughness: 1 });
+    const grass = new THREE.Mesh(new THREE.PlaneGeometry(W, D), gMat);
+    grass.rotation.x = -Math.PI / 2;
+    grass.position.y = 0.003;
+    grass.receiveShadow = true;
+    grass.userData.own = [gTex, gMat];
+    roomG.add(grass);
+    // 생울타리: 높이 1.1, 두께 0.4(안쪽 면이 걷는 끝 W/2-0.4와 맞는다). 오른쪽은 문 자리를 비운다. 앞쪽은 3인칭에서 걷어 낸다.
+    const t = 0.4, h = 1.1, dz = L.doorZ;
+    const hedges = [[0, h / 2, -D / 2 + t / 2, W, h, t], [-W / 2 + t / 2, h / 2, 0, t, h, D - 2 * t],
+      [W / 2 - t / 2, h / 2, (-D / 2 + t + dz - 0.6) / 2, t, h, dz - 0.6 - (-D / 2 + t)], [W / 2 - t / 2, h / 2, (dz + 0.6 + D / 2 - t) / 2, t, h, D / 2 - t - dz - 0.6]];
+    roomG.add(instBoxes(hedges, parkMats.hedge));
+    const fh = instBoxes([[0, h / 2, D / 2 - t / 2, W, h, t]], parkMats.hedge);
+    fh.userData.cut = true;
+    roomG.add(fh);
+    // 모래 마당과 문까지 가는 길
+    const [fx, fz] = PARK.fountain;
+    const yard = new THREE.Mesh(new THREE.CircleGeometry(2.4, 48), parkMats.sand);
+    yard.rotation.x = -Math.PI / 2; yard.position.set(fx, 0.006, fz); yard.receiveShadow = true;
+    const path = new THREE.Mesh(new THREE.PlaneGeometry(W / 2 - 1.8, 1.3), parkMats.sand);
+    path.rotation.x = -Math.PI / 2; path.position.set(fx + 1.8 + (W / 2 - 1.8) / 2, 0.005, dz); path.receiveShadow = true;
+    roomG.add(yard, path);
+    // 분수: 돌 둘레, 물, 가운데 기둥과 위 접시
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.05, 0.45, 40), parkMats.stone);
+    ring.position.set(fx, 0.225, fz);
+    const water = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.04, 40), parkMats.water);
+    water.position.set(fx, 0.4, fz);
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.9, 16), parkMats.stone);
+    pillar.position.set(fx, 0.8, fz);
+    const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.18, 0.12, 28), parkMats.stone);
+    dish.position.set(fx, 1.25, fz);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.03, 28), parkMats.water);
+    top.position.set(fx, 1.3, fz);
+    [ring, pillar, dish].forEach(m => { m.castShadow = true; m.receiveShadow = true; });
+    roomG.add(ring, water, pillar, dish, top);
+    // 나무, 덤불, 꽃
+    PARK.trees.forEach(([x, z, k]) => put(roomG, k, { h: 3.2 + rnd() * 0.8 }, x, 0, z, rnd() * 6));
+    [[-3.6, -3.75], [3.6, -3.75], [-5.15, 1.4], [0, -3.8]].forEach(([x, z]) => put(roomG, 'bushL', { h: 0.85 }, x, 0, z, rnd() * 6));
+    for (let i = 0; i < 18; i++) {
+      const a = rnd() * Math.PI * 2, r = 2.55 + rnd() * 0.35;
+      put(roomG, ['flowerR', 'flowerY', 'flowerP'][i % 3], { h: 0.3 }, fx + Math.cos(a) * r, 0, fz + Math.sin(a) * r, rnd() * 6);
+    }
+    // 가로등 넷(밤에 밝다)
+    [[-2.6, -1.9], [2.6, -1.9], [-2.6, 2.4], [2.6, 2.4]].forEach(([x, z]) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 2.6, 10), parkMats.iron);
+      post.position.set(x, 1.3, z);
+      post.castShadow = true;
+      roomG.add(post, box(0.2, 0.26, 0.2, parkMats.lantern, x, 2.72, z, false), box(0.26, 0.04, 0.26, parkMats.iron, x, 2.87, z, false));
+    });
+  }
+
   function buildRoom() {
     clearGroup(roomG);
     const p = B.PAINTS.find(p => p.id === B.state.room.paint) || B.PAINTS[0];
     const W = L.W, D = L.D, H = roomH();
-    const lib = B.theme === 'library';
+    const lib = B.theme === 'library', park = B.theme === 'park';
 
     M.wall.color.set(lib ? LIB.wall : p.wall);
     M.floor.color.set(lib ? LIB.floor : '#ffffff');
@@ -1056,21 +1135,22 @@ function start() {
     const left = plane(D, H, M.wall); left.position.set(-W / 2, H / 2, 0); left.rotation.y = Math.PI / 2;
     const right = plane(D, H, M.wall); right.position.set(W / 2, H / 2, 0); right.rotation.y = -Math.PI / 2;
     ceil.userData.cut = front.userData.cut = true; // 3인칭에서는 천장과 앞 벽을 걷어 낸다
-    roomG.add(floor, ceil, back, front, left, right);
+    if (park) roomG.add(floor); // 공원은 벽과 천장 대신 생울타리
+    else roomG.add(floor, ceil, back, front, left, right);
 
     // 걸레받이
     const bh = 0.09, bt = 0.016;
     const trimMat = lib ? libMats.trim : M.white; // 걸레받이와 문틀(끝판왕 서재는 짙은 나무)
     const frontBase = box(W, bh, bt, trimMat, 0, bh / 2, D / 2 - bt / 2, false);
     frontBase.userData.cut = true;
-    roomG.add(
+    if (!park) roomG.add(
       box(W, bh, bt, trimMat, 0, bh / 2, -D / 2 + bt / 2, false),
       frontBase,
       box(bt, bh, D, trimMat, -W / 2 + bt / 2, bh / 2, 0, false),
       box(bt, bh, D, trimMat, W / 2 - bt / 2, bh / 2, 0, false));
 
     // 왼쪽 벽의 창(끝판왕 서재는 벽난로 자리라 없다)
-    if (!lib) {
+    if (!lib && !park) {
     const wx = -W / 2 + 0.006, wy = 1.55, wz = 0.3, ww = 1.5, wh = 1.25, f = 0.06;
     const pane = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), M.pane);
     pane.position.set(wx, wy, wz);
@@ -1088,7 +1168,7 @@ function start() {
     const lampDisk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.05, 32), M.ceilLamp);
     lampDisk.position.set(0, H - 0.025, 0);
     lampDisk.userData.cut = true;
-    if (!lib) roomG.add(lampDisk);
+    if (!lib && !park) roomG.add(lampDisk);
     ceilLight.position.set(0, H - 0.2, 0);
 
     // 오른쪽 벽의 문. 걸어가거나 누르면 밖(마을)으로 나간다.
@@ -1110,6 +1190,7 @@ function start() {
     roomPicks = [door, doorSign];
 
     if (lib) buildLibrary(W, D, H);
+    if (park) buildPark(W, D);
     // 뒤쪽 벽의 시계. 바늘은 지금 시각을 가리킨다(끝판왕 서재는 벽이 책장이라 없다).
     const ck = new THREE.Group();
     ck.position.set(W / 2 - 1.8, 1.95, -D / 2 + 0.02);
@@ -1132,8 +1213,8 @@ function start() {
       ck.add(pivot);
       return pivot;
     };
-    clock = lib ? null : { h: hand(0.012, 0.085, 0.021), m: hand(0.008, 0.125, 0.026) };
-    if (!lib) roomG.add(ck);
+    clock = lib || park ? null : { h: hand(0.012, 0.085, 0.021), m: hand(0.008, 0.125, 0.026) };
+    if (!lib && !park) roomG.add(ck);
 
     // 햇빛이 드는 방향과 그림자 범위
     sun.position.set(-W / 2 - 1.5, 4.4, 3.4);
@@ -1344,7 +1425,40 @@ function start() {
       tagged(bk);
       g.add(st);
     }
+
+    // 옛날 모니터(누르면 찾기 창). 책상 왼쪽 뒤: 책 더미(앞쪽, z 0.276부터)와 화분(x 0.07~0.27) 사이를 비켜 깊이 0.24로 둔다.
+    {
+      const mx = -0.3, mz = 0.03 + 0.12, crtTag = { kind: 'crt', item: 'desk' };
+      const crt = [
+        box(0.3, 0.25, 0.24, M.crt, mx, DESK.h + 0.02 + 0.125, mz),   // 몸통
+        box(0.16, 0.02, 0.14, M.crt, mx, DESK.h + 0.01, mz),          // 받침
+      ];
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.18), new THREE.MeshBasicMaterial({ map: cached('crt|찾기', drawCrt) }));
+      scr.position.set(mx, DESK.h + 0.02 + 0.13, mz + 0.121);
+      scr.userData.own = [scr.material];
+      [...crt, scr].forEach(m => { m.userData = { ...crtTag, own: m.userData.own }; g.add(m); picks.push(m); });
+    }
     return placed(g, L.items.desk);
+  }
+
+  // 옛날 모니터 화면: 어두운 초록 바탕에 밝은 초록 글자
+  function drawCrt() {
+    const cv = document.createElement('canvas');
+    cv.width = 256; cv.height = 192;
+    const g = cv.getContext('2d');
+    const bg = g.createRadialGradient(128, 96, 20, 128, 96, 150);
+    bg.addColorStop(0, '#1d4a32'); bg.addColorStop(1, '#0b1a12');
+    g.fillStyle = bg; g.fillRect(0, 0, 256, 192);
+    g.fillStyle = 'rgba(0,0,0,0.18)';
+    for (let y = 0; y < 192; y += 4) g.fillRect(0, y, 256, 2); // 주사선
+    g.fillStyle = '#8dffb4';
+    g.font = `700 34px ${FONT}`;
+    g.textBaseline = 'middle';
+    g.fillText('> 책 찾기_', 22, 84);
+    g.globalAlpha = 0.55;
+    g.font = `500 18px ${FONT}`;
+    g.fillText('제목 · 문구 · 느낀 점', 24, 128);
+    return cv;
   }
 
   // 들여놓은 가구 하나(책장과 책상 말고)
@@ -1459,7 +1573,8 @@ function start() {
   let mixer = null;
   let acts = null;
   let walkW = 0;
-  let seated = false, sitW = 0; // 책 읽는 중이면 소파에 앉는다(걸으면 일어난다)
+  let seated = false, sitW = 0; // 책 읽는 중이면 소파에 앉는다(읽는 동안은 못 걷는다)
+  let lockedAt = 0;
   let holdW = 0;                // 두 손으로 책을 든 정도
   let spyCam = null;            // 살펴보기용 카메라
   // 앉아서 책 읽는 자세: 몸과 다리는 '앉기' 동작에서, 팔은 '두 손으로 들기' 동작에서 가져온다.
@@ -1595,7 +1710,7 @@ function start() {
     const xs = [-22.4, -16, -9.6, -3.2, 3.2, 9.6, 16, 22.4];
     const plots = [];
     xs.forEach((x, k) => {
-      plots.push({ hs: named[k - 2] || { id: `v-m${k}`, name: '빈집', vacant: true }, x, zc: ROWS_Z[1], road: ROADS[1] });
+      plots.push({ hs: (k >= 2 ? named[k - 2] : named[6 + k]) || { id: `v-m${k}`, name: '빈집', vacant: true }, x, zc: ROWS_Z[1], road: ROADS[1] });
       plots.push({ hs: { id: `v-n${k}`, name: '빈집', vacant: true }, x, zc: ROWS_Z[0], road: ROADS[0] });
       plots.push({ hs: { id: `v-s${k}`, name: '빈집', vacant: true }, x, zc: ROWS_Z[2], road: ROADS[2] });
     });
@@ -1779,8 +1894,9 @@ function start() {
     const warm = mode === 'auto' ? 1 - Math.abs(2 * k - 1) : 0;
     lightKey = lightNow();
     const sunCol = tint('#fff1dc', '#ffae6b', warm);
-    if (place === 'town') {
+    if (place === 'town' || isPark()) {
       scene.background = tint(tint('#101826', '#bfe3f2', k), '#f3b98c', warm * 0.75);
+      parkMats.lantern.emissiveIntensity = mix(1.6, 0.2, k);
       hemi.color.copy(tint('#6f86b8', '#eef7ff', k));
       hemi.groundColor.copy(tint('#1c2a1c', '#a6d483', k));
       hemi.intensity = mix(0.22, 0.85, k);
@@ -1829,7 +1945,7 @@ function start() {
       renderer.toneMappingExposure = mix(1.15, 1, k);
       envI = mix(0.07, 0.55, k);
     }
-    const all = [...Object.values(M), ...Object.values(TM).flat(), ...clothMats.values(), ...kitMats, ...Object.values(libMats)];
+    const all = [...Object.values(M), ...Object.values(TM).flat(), ...clothMats.values(), ...kitMats, ...Object.values(libMats), ...Object.values(parkMats)];
     all.forEach(m => { if (m.isMeshStandardMaterial) m.envMapIntensity = envI; });
     bookMeshes.forEach(m => { m.material[4].envMapIntensity = envI; });
   }
@@ -2289,6 +2405,7 @@ function start() {
     }
     else if (u.kind === 'case') { if (focus !== u.id) setFocus(u.id); }
     else if (u.kind === 'desk') { if (focus !== 'desk') setFocus('desk'); }
+    else if (u.kind === 'crt') emit('room:pick', { kind: 'search' }); // 책상의 옛날 모니터: 찾기 창
   }
 
   const pts = new Map();   // 화면에 닿아 있는 손가락(또는 마우스)
@@ -2484,6 +2601,8 @@ function start() {
     loungeSofaLong: { spots: [-0.465, 0.465], out: -0.15, y: 0.4 },
     loungeDesignChair: { spots: [0], out: 0.28, y: 0.4 },
     loungeDesignSofa: { spots: [-0.53, 0.53], out: 0.28, y: 0.4 },
+    // 긴 의자: 방석 윗면 0.456m(모델 0.24 x 1.9), 등받이 앞면이 가운데에서 -0.114m, 캐릭터 몸통 뒤 -0.24 → 앞으로 0.13
+    benchCushion: { spots: [0], out: 0.13, y: 0.42 },
   };
   // 책을 든 자리(캐릭터 기준)와 기울기. 소파에서는 무릎 위에, 책상에서는 책상 위에 펼친다.
   // 소파: 앞으로 뻗은 두 손 사이(손은 캐릭터 발밑 기준 높이 0.05~0.36, 앞으로 0.57까지). 책상: 팔은 내리고 책은 책상 위에.
@@ -2817,9 +2936,13 @@ function start() {
     }
     let vx = 0, vz = 0;
     const len = Math.hypot(f, r);
-    if (seated) {
-      if (len > 0.05 || me.goal) { seated = false; mySeat = null; emit('room:stand'); } // 걸으려 하면 일어난다
-      else { me.moving = false; return; }
+    if (seated) { // 읽는 동안에는 걷지 않는다. 걸으려 하면 앱이 "잠깐 멈춤"을 권한다(일어나는 건 앱이 정한다)
+      if (len > 0.05 || me.goal) {
+        me.goal = null;
+        if (performance.now() - lockedAt > 2500) { lockedAt = performance.now(); emit('room:locked'); }
+      }
+      me.moving = false;
+      return;
     }
     if (len > 0.05) {
       me.goal = null;

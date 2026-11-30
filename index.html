@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@700;800&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261201a">
+<link rel="stylesheet" href="styles.css?v=20261201b">
 </head>
 <body>
 
@@ -25,6 +25,9 @@
     <div class="idcard">
       <h1 class="idcard__name" id="room-name">내 방</h1>
       <p class="idcard__count">읽은 책 <b id="count-books">0</b>권<span id="count-pages"></span></p>
+      <button type="button" class="soundbtn" data-act="sound" id="sound-btn" aria-pressed="false" aria-label="배경 소리 켜기" title="배경 소리">
+        <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5h3l4-3.5v12l-4-3.5h-3z"/><path class="ic-on" d="M13.5 7.2a4 4 0 010 5.6M15.6 5.2a7 7 0 010 9.6"/><path class="ic-off" d="M13.5 8l4 4M17.5 8l-4 4"/></svg>
+      </button>
     </div>
     <p class="notice notice--readers" id="readers" hidden><span id="readers-text"></span></p>
     <nav class="zones" id="zones" aria-label="가까이 볼 자리"></nav>
@@ -289,6 +292,7 @@
               <th scope="col" class="num"><button type="button" data-sort="rating">별점</button></th>
               <th scope="col" class="opt"><button type="button" data-sort="author">지은이</button></th>
               <th scope="col" class="opt num"><button type="button" data-sort="pages">쪽수</button></th>
+              <th scope="col" class="num"><button type="button" data-sort="sec">읽은 시간</button></th>
               <th scope="col"><button type="button" data-sort="read">다 읽은 날</button></th>
               <th scope="col" class="opt">있는 곳</th>
             </tr>
@@ -391,6 +395,11 @@
           <button type="button" class="btn" id="pg-read">이 책 읽기</button>
           <button type="button" class="btn" id="pg-done" hidden>다 읽었어</button>
         </p>
+        <div class="page__log" id="pg-log" hidden>
+          <p class="page__log-h">읽은 시간 <b id="pg-log-sum"></b></p>
+          <ul id="pg-log-list"></ul>
+          <p class="hint" id="pg-log-note" hidden></p>
+        </div>
         <p class="page__memo" id="pg-memo"></p>
       </section>
       <section class="page page--r">
@@ -425,6 +434,23 @@
 </dialog>
 
 <!-- 동네 -->
+<dialog class="dlg" id="dlg-srch" aria-labelledby="srch-h">
+  <div class="dlg__in">
+    <header class="dlg__head">
+      <h2 id="srch-h">찾기</h2>
+      <button type="button" class="iconbtn" data-close aria-label="닫기">
+        <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </header>
+    <div class="dlg__body">
+      <p class="hint" id="srch-where"></p>
+      <input type="search" class="srch__q" id="srch-q" placeholder="제목, 지은이, 문구 한 조각" autocomplete="off" aria-label="찾을 말">
+      <ul class="srch" id="srch-list"></ul>
+      <p class="hint" id="srch-none" hidden>맞는 책이 없어.</p>
+    </div>
+  </div>
+</dialog>
+
 <dialog class="dlg" id="dlg-town" aria-labelledby="town-h">
   <div class="dlg__in">
     <header class="dlg__head">
@@ -550,7 +576,7 @@
 <p class="err" id="err" role="alert" hidden></p>
 <script>
   // 이 화면이 어느 판인지. 올릴 때마다 여기와 아래 ?v= 값을 같이 바꾼다(브라우저가 예전 파일을 쓰지 않게).
-  window.BUILD = '20261201a';
+  window.BUILD = '20261201b';
   // 화면이 멈출 만한 오류가 나면 위에 글자로 띄운다. Safari처럼 콘솔을 보기 어려운 곳에서 원인을 알려고.
   addEventListener('error', e => {
     const p = document.getElementById('err');
@@ -559,7 +585,7 @@
     p.hidden = false;
   });
 </script>
-<script src="app.js?v=20261201a"></script>
-<script type="module" src="room3d.js?v=20261201a"></script>
+<script src="app.js?v=20261201b"></script>
+<script type="module" src="room3d.js?v=20261201b"></script>
 </body>
 </html>

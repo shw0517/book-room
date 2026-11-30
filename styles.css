@@ -723,6 +723,25 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .err { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 100; max-width: calc(100% - 24px); margin: 0; padding: 8px 12px; border-radius: 10px; background: #7a2a1e; color: #fff; font-size: 13px; line-height: 1.4; }
 .err[hidden] { display: none; }
 .page__stand[hidden] { display: none; }
+.soundbtn { display: inline-grid; place-items: center; width: 30px; height: 30px; margin-left: 6px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); cursor: pointer; }
+.soundbtn:hover { background: rgba(0,0,0,.05); }
+.soundbtn .ic { width: 18px; height: 18px; }
+.soundbtn .ic-on { display: none; }
+.soundbtn[aria-pressed="true"] { color: var(--ink); }
+.soundbtn[aria-pressed="true"] .ic-on { display: inline; }
+.soundbtn[aria-pressed="true"] .ic-off { display: none; }
+.page__log { margin-top: 14px; }
+.page__log[hidden] { display: none; }
+.page__log-h { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.page__log-h b { margin-left: 6px; color: var(--ink); }
+.page__log ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
+.page__log li { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; border-bottom: 1px solid var(--line, rgba(0,0,0,.08)); }
+.srch__q { width: 100%; margin: 8px 0 10px; padding: 10px 12px; font-size: 16px; border-radius: 10px; border: 1px solid var(--line, rgba(0,0,0,.15)); background: var(--paper, #fff); color: inherit; }
+.srch { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 52vh; overflow: auto; }
+.srch__hit { width: 100%; text-align: left; display: grid; gap: 2px; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line, rgba(0,0,0,.1)); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.srch__hit:hover { background: rgba(0,0,0,.04); }
+.srch__tag { font-size: 11px; color: var(--ink-2); }
+.srch__text { font-size: 13px; color: var(--ink-2); }
 .log td.rate { white-space: nowrap; color: var(--ink-2); }
 
 .page__memo { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.6; }

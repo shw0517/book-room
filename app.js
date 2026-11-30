@@ -126,6 +126,57 @@
         12: '밤새 읽고 새벽에 덮었어. 이 방에서 읽으려고 아껴 뒀던 책이야.',
       },
     },
+    {
+      // 마을 사람이 다 같이 쓰는 도서관(예시). 끝판왕 서재처럼 그리고, 앉을 자리를 많이 둔다. 빈자리에는 나도 앉을 수 있다.
+      id: 'n5', name: '마을 도서관', word: '누구나 들어와 앉아서 읽는 곳.', open: true, paint: 'night', light: 'night',
+      size: 'l', theme: 'library',
+      caseAt: { x: 5.85, z: 1.0, r: 3 },
+      items: {
+        desk: { k: 'desk', x: 3.0, z: -2.55, r: 0 },
+        sofaA: { k: 'loungeSofa', x: -2.3, z: -1.55, r: 0 },
+        sofaB: { k: 'loungeSofa', x: 1.0, z: -1.55, r: 0 },
+        tableA: { k: 'tableCoffee', x: -2.3, z: -0.35, r: 0 },
+        tableB: { k: 'tableCoffee', x: 1.0, z: -0.35, r: 0 },
+        chairA: { k: 'loungeChair', x: -3.75, z: 1.15, r: 1 },
+        chairB: { k: 'loungeChair', x: -3.75, z: 2.55, r: 1 },
+        chairC: { k: 'loungeChair', x: 3.55, z: 1.15, r: 3 },
+        chairD: { k: 'loungeChair', x: 3.55, z: 2.55, r: 3 },
+        chairE: { k: 'loungeChair', x: -0.9, z: 2.0, r: 1 },
+        chairF: { k: 'loungeChair', x: 0.9, z: 2.0, r: 3 },
+        sideA: { k: 'sideTable', x: -3.75, z: 1.85, r: 1 },
+        sideB: { k: 'sideTable', x: 3.55, z: 1.85, r: 3 },
+        lampA: { k: 'lampRoundFloor', x: -4.0, z: -1.6, r: 0 },
+      },
+      readers: [
+        { seat: 'desk', avatar: 'female-b', sec: 6120, color: '#3f2a1d', who: '사서' },
+        { seat: 'sofaA', avatar: 'male-b', sec: 2410, color: '#5a1f1b', who: '이웃' },
+        { seat: 'sofaB', avatar: 'female-c', sec: 1730, color: '#27324a', who: '이웃' },
+        { seat: 'chairA', avatar: 'male-d', sec: 980, color: '#2f3b2a', who: '이웃' },
+        { seat: 'chairC', avatar: 'female-e', sec: 3300, color: '#7a5a35', who: '이웃' },
+        { seat: 'chairF', avatar: 'male-e', sec: 420, color: '#8c3b26', who: '이웃' },
+      ],
+      pick: [1, 5, 6, 7, 9, 13, 16, 19, 21, 22, 23, 26, 30, 32, 33, 37, 38, 39],
+      reviews: { 6: '도서관 창가 자리에서 다 읽었어. 다들 조용히 넘기는 소리가 좋았어.' },
+    },
+    {
+      // 책 읽는 공원(예시). 벽 대신 생울타리, 분수 둘레에 긴 의자. 나눔 책장 하나.
+      id: 'n6', name: '책 읽는 공원', word: '분수 소리 들으면서 벤치에서 읽어.', open: true, paint: 'jade', light: 'auto',
+      size: 'l', theme: 'park',
+      caseAt: { x: 5.2, z: 0.9, r: 3 },
+      items: {
+        desk: { k: 'desk', x: 4.55, z: -3.45, r: 0 },
+        bN1: { k: 'benchCushion', x: -0.76, z: -2.25, r: 0 }, bN2: { k: 'benchCushion', x: 0, z: -2.25, r: 0 }, bN3: { k: 'benchCushion', x: 0.76, z: -2.25, r: 0 },
+        bW1: { k: 'benchCushion', x: -3.35, z: -0.56, r: 1 }, bW2: { k: 'benchCushion', x: -3.35, z: 0.2, r: 1 }, bW3: { k: 'benchCushion', x: -3.35, z: 0.96, r: 1 },
+        bE1: { k: 'benchCushion', x: 3.35, z: -0.56, r: 3 }, bE2: { k: 'benchCushion', x: 3.35, z: 0.2, r: 3 }, bE3: { k: 'benchCushion', x: 3.35, z: 0.96, r: 3 },
+      },
+      readers: [
+        { seat: 'bN1', avatar: 'female-f', sec: 1260, color: '#27324a', who: '이웃' },
+        { seat: 'bW2', avatar: 'male-f', sec: 2050, color: '#5a1f1b', who: '이웃' },
+        { seat: 'bE3', avatar: 'male-g', sec: 640, color: '#2f3b2a', who: '이웃' },
+      ],
+      pick: [0, 2, 4, 10, 12, 14, 18, 25, 29, 34],
+      reviews: {},
+    },
   ];
 
   const NS = 'http://www.w3.org/2000/svg';
@@ -317,6 +368,9 @@
         src: typeof b.src === 'string' && /^[a-z]{1,10}$/.test(b.src) ? b.src : '', // 어디서 찾았나
         reading: b.reading === true, // 아직 읽는 중
         sec: Number.isFinite(+b.sec) && +b.sec > 0 ? Math.min(36e6, Math.round(+b.sec)) : 0, // 읽은 시간(초)
+        // 읽은 기록: [날짜, 초]. 책 읽기로 잰 것만 남는다(이 칸이 생기기 전에 잰 시간은 합계 sec에만 있다)
+        log: (Array.isArray(b.log) ? b.log : []).filter(x => Array.isArray(x) && /^\d{4}-\d{2}-\d{2}$/.test(x[0]) && +x[1] > 0)
+          .slice(-100).map(x => [x[0], Math.min(86400, Math.round(+x[1]))]),
         at: Number.isFinite(+b.at) && +b.at > 0 ? Math.min(3000, Math.round(+b.at)) : null, // 어디까지 읽었나(쪽)
         review: typeof b.review === 'string' ? b.review.slice(0, 2000) : '',
         quotes: (Array.isArray(b.quotes) ? b.quotes : [])
@@ -606,6 +660,7 @@
     if (e.detail.kind === 'book') openPages(e.detail.id);
     else if (e.detail.kind === 'more') addCase();
     else if (e.detail.kind === 'door') { if (isOpen()) goTown(); else lockedDoor(); }
+    else if (e.detail.kind === 'search') openSrch();
     else if (e.detail.kind === 'read') { // 소파 앞의 "책 읽기": 멈춰 둔 책이 있으면 이어 읽고, 없으면 고르는 창
       const t = home.timer;
       if (t && timerBook()) { if (!t.t0) pauseRead(); else sit(true); }
@@ -1077,6 +1132,123 @@
   const dlgPages = $('#dlg-pages');
   let pagesId = null;
 
+  /* ---------- 배경 소리: 파일 없이 코드로 만든 잔잔한 소리(빗소리, 장작 타는 소리, 느린 화음) ----------
+     음악 파일은 약관을 확인한 곳에서만 가져오기로 해서, 그 전까지는 이것만 쓴다. 켜고 끄는 건 이 브라우저에만 기억한다. */
+  const SOUND_KEY = 'book-room.sound';
+  let audio = null; // { ctx, master, timers }
+  function soundStart() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    if (audio) { audio.ctx.resume(); audio.master.gain.setTargetAtTime(0.5, audio.ctx.currentTime, 0.6); return true; }
+    const ctx = new AC();
+    const master = ctx.createGain();
+    master.gain.value = 0;
+    master.connect(ctx.destination);
+    master.gain.setTargetAtTime(0.5, ctx.currentTime, 0.8);
+    // 빗소리: 걸러 낸 잡음이 천천히 커졌다 작아진다
+    const len = ctx.sampleRate * 3, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5 + w * 0.06; }
+    const rain = ctx.createBufferSource(); rain.buffer = buf; rain.loop = true;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
+    const rg = ctx.createGain(); rg.gain.value = 0.18;
+    const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.07; lg.gain.value = 0.05;
+    lfo.connect(lg); lg.connect(rg.gain); lfo.start();
+    rain.connect(lp); lp.connect(rg); rg.connect(master); rain.start();
+    // 장작 타는 소리: 짧은 딱 소리가 띄엄띄엄
+    const crackle = () => {
+      const t = ctx.currentTime, n = ctx.createBufferSource(), b2 = ctx.createBuffer(1, 600, ctx.sampleRate), c2 = b2.getChannelData(0);
+      for (let i = 0; i < 600; i++) c2[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / 600, 3);
+      n.buffer = b2;
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800 + Math.random() * 2500;
+      const g = ctx.createGain(); g.gain.value = 0.05 + Math.random() * 0.12;
+      n.connect(hp); hp.connect(g); g.connect(master); n.start(t);
+    };
+    // 느린 화음: 부드러운 소리가 8초마다 바뀐다
+    const CH = [[220, 277.2, 329.6, 415.3], [196, 246.9, 293.7, 370], [174.6, 220, 261.6, 329.6], [196, 246.9, 293.7, 392]];
+    let ci = 0;
+    const chord = () => {
+      const t = ctx.currentTime;
+      CH[ci++ % CH.length].forEach((f, k) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = k ? 'sine' : 'triangle';
+        o.frequency.value = f / (k ? 1 : 2);
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(0.035, t + 2.5);
+        g.gain.linearRampToValueAtTime(0, t + 9.5);
+        o.connect(g); g.connect(master); o.start(t); o.stop(t + 10);
+      });
+    };
+    chord();
+    const timers = [setInterval(chord, 8000), setInterval(() => { if (Math.random() < 0.55) crackle(); }, 380)];
+    audio = { ctx, master, timers };
+    return true;
+  }
+  function soundStop() {
+    if (!audio) return;
+    audio.master.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.3);
+    setTimeout(() => { if (audio && audio.master.gain.value < 0.01) audio.ctx.suspend(); }, 1500);
+  }
+  const soundOn = () => { try { return localStorage.getItem(SOUND_KEY) === '1'; } catch (e) { return false; } };
+  function setSound(on) {
+    try { localStorage.setItem(SOUND_KEY, on ? '1' : '0'); } catch (e) { /* 기억 못 해도 지금은 된다 */ }
+    const ok = on ? soundStart() : (soundStop(), true);
+    const btn = $('#sound-btn');
+    btn.setAttribute('aria-pressed', String(on && ok));
+    btn.setAttribute('aria-label', on && ok ? '배경 소리 끄기' : '배경 소리 켜기');
+  }
+  // 켜 둔 채 다시 열었으면 첫 손길에 다시 켠다(브라우저가 소리를 먼저 막아서)
+  if (soundOn()) addEventListener('pointerdown', () => setSound(true), { once: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!audio || !soundOn()) return;
+    if (document.hidden) audio.ctx.suspend(); else audio.ctx.resume();
+  });
+
+  /* ---------- 찾기(책상의 옛날 모니터): 제목, 지은이, 메모, 느낀 점, 좋아하는 문구에서 ---------- */
+  const dlgSrch = $('#dlg-srch');
+  function openSrch() {
+    $('#srch-q').value = '';
+    renderSrch();
+    dlgSrch.showModal();
+    setTimeout(() => $('#srch-q').focus(), 30);
+  }
+  function renderSrch() {
+    const q = $('#srch-q').value.trim().toLowerCase();
+    const box = $('#srch-list');
+    $('#srch-where').textContent = visiting ? `${visiting.name}의 책에서 찾아.` : '내가 적은 책, 느낀 점, 좋아하는 문구에서 찾아.';
+    if (!q) { box.replaceChildren(); $('#srch-none').hidden = true; return; }
+    const cut = (t, i) => (i > 18 ? '…' : '') + t.slice(Math.max(0, i - 18), i + q.length + 30) + (t.length > i + q.length + 30 ? '…' : '');
+    const hits = [];
+    state.books.forEach(b => {
+      const fields = [['제목', b.title], ['지은이', b.author], ['메모', b.memo], ['느낀 점', b.review], ...(visiting ? [] : (b.quotes || []).map(x => ['문구', x.text]))];
+      const f = fields.find(([, t]) => t && t.toLowerCase().includes(q));
+      if (f) hits.push({ b, label: f[0], text: f[0] === '제목' ? (b.author || '') : cut(f[1], f[1].toLowerCase().indexOf(q)) });
+    });
+    $('#srch-none').hidden = hits.length > 0;
+    box.replaceChildren(...hits.slice(0, 50).map(({ b, label, text }) => el('li', null,
+      el('button', { type: 'button', class: 'srch__hit', 'data-srch': b.id },
+        el('b', null, b.title), el('span', { class: 'srch__tag' }, label), text ? el('span', { class: 'srch__text' }, text) : ''))));
+  }
+  $('#srch-q').addEventListener('input', renderSrch);
+  $('#srch-list').addEventListener('click', e => {
+    const h = e.target.closest('[data-srch]');
+    if (!h) return;
+    dlgSrch.close();
+    openPages(h.dataset.srch);
+  });
+
+  // 책 창의 "읽은 시간": 합계와 최근 다섯 번
+  function renderBookLog(b) {
+    const log = b.log || [];
+    $('#pg-log').hidden = !b.sec && !log.length;
+    $('#pg-log-sum').textContent = b.sec ? span(b.sec) : '';
+    const md = k => { const [, m, d] = k.split('-'); return `${+m}월 ${+d}일`; };
+    $('#pg-log-list').replaceChildren(...log.slice(-5).reverse().map(([d, sec]) => el('li', null, el('span', null, md(d)), el('b', null, span(sec)))));
+    const logged = log.reduce((a, x) => a + x[1], 0);
+    $('#pg-log-note').hidden = !(b.sec > logged + 30);
+    $('#pg-log-note').textContent = log.length ? '그 전에 잰 시간은 날짜 없이 합계에만 있어.' : '날짜별 기록은 이번부터 남아. 지금까지는 합계만 있어.';
+  }
+
   function openPages(id) {
     const b = state.books.find(b => b.id === id);
     if (!b) return;
@@ -1092,6 +1264,7 @@
     $('#pg-facts').textContent = `${num(b.n)}번째 책${b.pages ? ` · ${num(b.pages)}쪽` : ''} · ${placeName(b.where)}`
       + (b.reading && b.at ? ` · ${num(b.at)}쪽까지${b.pages ? `(${Math.min(100, Math.round(b.at / b.pages * 100))}%)` : ''}` : '')
       + (b.sec ? ` · 읽은 시간 ${span(b.sec)}` : '');
+    renderBookLog(b);
     $('#pg-memo').textContent = b.memo;
     $('#pg-memo').hidden = !b.memo;
     // 별점: 내 책은 눌러서 매기고, 남의 책은 매긴 것만 보인다
@@ -1337,6 +1510,35 @@
     $('#readers-text').textContent = `지금 이 방에서 책 읽는 사람 ${n}명`;
   });
   document.addEventListener('room:stand', () => document.documentElement.classList.remove('is-seated'));
+  // 읽는 동안 걸으려 하면: 움직이려면 먼저 멈추게 한다
+  document.addEventListener('room:locked', () => {
+    slip({ text: '읽는 중이라 자리에 앉아 있어. 움직이려면 잠깐 멈추거나 그만 읽어.', act: { label: '잠깐 멈춤', run: () => { if (home.timer && home.timer.t0) pauseRead(); } } });
+  });
+
+  // 앱을 벗어나면(다른 앱, 화면 꺼짐, 탭 바꿈) 시간을 멈춘다. 돌아오면 그동안도 읽었는지 묻는다(종이책을 읽느라 화면을 껐을 수도 있어서).
+  let awayAt = 0;
+  const leaveApp = () => {
+    const t = home.timer;
+    if (!t || !t.t0 || awayAt) return;
+    t.acc = timerSec();
+    t.t0 = null;
+    awayAt = Date.now();
+    saveHome();
+    renderRead();
+    sit(false);
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { leaveApp(); return; }
+    if (!awayAt) return;
+    const away = Math.round((Date.now() - awayAt) / 1000);
+    awayAt = 0;
+    const t = home.timer;
+    if (!t || t.t0) return;
+    if (away < 15) { t.acc += away; pauseRead(); return; } // 잠깐 다녀온 건 읽은 것으로 치고 이어 간다
+    slip({ text: `앱 밖에 있던 ${span(away)}은 빼고 멈춰 뒀어. 그동안 종이책을 읽었으면 넣어 줘.`,
+      act: { label: '그 시간도 넣기', run: () => { const tt = home.timer; if (!tt || tt.t0) return; tt.acc += away; pauseRead(); } } });
+  });
+  addEventListener('pagehide', leaveApp);
   document.addEventListener('room:cine', e => document.documentElement.classList.toggle('is-cine', !!e.detail));
 
   function renderRead() {
@@ -1412,6 +1614,7 @@
       const sec = Math.round(t.acc);
       const d = today();
       b.sec = (b.sec || 0) + sec;
+      b.log = [...(b.log || []), [d, sec]].slice(-100);
       home.days[d] = (home.days[d] || 0) + sec;
       const at = parseInt($('#stop-at').value, 10);
       if (b.reading && at > 0) b.at = Math.min(b.pages || 3000, at);
@@ -1589,6 +1792,7 @@
       el('td', { class: 'num rate' }, b.rating ? `★ ${b.rating}` : '–'),
       el('td', { class: 'opt' }, b.author || '–'),
       el('td', { class: 'opt num' }, b.pages ? num(b.pages) : '–'),
+      el('td', { class: 'num' }, b.sec ? span(b.sec) : '–'),
       el('td', { class: 'date' }, when(b)),
       el('td', { class: 'opt' }, placeName(b.where)))));
 
@@ -1713,6 +1917,7 @@
     'edit-done': () => { if (window.Room3D) window.Room3D.edit(false); },
     zoom: () => { if (window.Room3D) window.Room3D.zoom(); },
     view: () => { if (window.Room3D) window.Room3D.setView(window.Room3D.view === '3p' ? '1p' : '3p'); },
+    sound: () => setSound($('#sound-btn').getAttribute('aria-pressed') !== 'true'),
     town: () => (isOpen() ? goTown() : lockedDoor()),
     houses: () => { if (!isOpen()) { lockedDoor(); return; } renderTown(); dlgTown.showModal(); },
     'go-home': goHome,
