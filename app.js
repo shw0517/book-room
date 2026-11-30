@@ -181,7 +181,7 @@
     { k: 'coatRackStanding', name: '옷걸이', group: '깔개와 그 밖' }, { k: 'trashcan', name: '휴지통', group: '깔개와 그 밖' },
     // 상점 물건(shop). 값은 아직 정하지 않았다. SHOP_OPEN을 끄면 상점 탭이 사라지고 새로 들일 수 없다(이미 놓은 것은 남는다).
     { k: 'loungeSofaLong', name: '긴 소파', group: '의자', shop: true }, { k: 'loungeDesignChair', name: '둥근 안락의자', group: '의자', shop: true },
-    { k: 'loungeDesignSofa', name: '둥근 소파', group: '의자', shop: true }, { k: 'loungeSofaOttoman', name: '발 받침', group: '의자', shop: true },
+    { k: 'loungeDesignSofa', name: '둥근 소파', group: '의자', shop: true }, { k: 'loungeSofaOttoman', name: '발 받침', group: '깔개와 그 밖', shop: true }, // 앉는 자리가 아니라서 의자 묶음에서 뺐다
     { k: 'chairModernCushion', name: '모던 의자', group: '의자', shop: true },
     { k: 'tableCoffeeGlass', name: '유리 탁자', group: '탁자와 장', shop: true }, { k: 'tableCoffeeSquare', name: '네모 탁자', group: '탁자와 장', shop: true },
     { k: 'tableCross', name: '엇다리 탁자', group: '탁자와 장', shop: true }, { k: 'bookcaseOpenLow', name: '낮은 장식장', group: '탁자와 장', shop: true },
@@ -193,6 +193,15 @@
     { k: 'books', name: '책 더미', group: '깔개와 그 밖', shop: true },
   ];
   const SHOP_OPEN = true; // 공개할 때 상점을 끄려면 false
+  // 천을 씌운 가구는 천 색(c)을 고를 수 있다. c가 없으면 처음 색 그대로다.
+  const CLOTHS = [
+    { key: 'mint', name: '민트', hex: '#6f9483' }, { key: 'red', name: '빨강', hex: '#a8473d' },
+    { key: 'blue', name: '파랑', hex: '#4b6a9b' }, { key: 'navy', name: '남색', hex: '#33415f' },
+    { key: 'mustard', name: '겨자', hex: '#c19a3e' }, { key: 'pink', name: '분홍', hex: '#c48a92' },
+    { key: 'gray', name: '회색', hex: '#7f817f' }, { key: 'cream', name: '크림', hex: '#d8ccb2' },
+  ];
+  const CLOTH_KINDS = new Set(['benchCushion', 'chairCushion', 'chairModernCushion', 'loungeChair', 'loungeChairRelax', 'loungeDesignChair', 'loungeDesignSofa',
+    'loungeSofa', 'loungeSofaLong', 'loungeSofaOttoman', 'pillow', 'pillowBlue', 'stoolBar', 'rugRectangle', 'rugRound', 'rugRounded', 'rugSquare']);
   const KINDS = new Set(CATALOG.map(c => c.k));
   // 예전 저장(종류 없이 이름만 있던 것)의 가구가 어떤 종류였는지
   const OLD_KIND = { rug: 'rugRectangle', lampFloor: 'lampRoundFloor', lounge: 'loungeChair', side: 'sideTable', plantBig: 'pottedPlant', coat: 'coatRackStanding' };
@@ -208,7 +217,13 @@
     seq: 0,
     days: {},    // 날마다 읽은 시간(초). '2026-11-30': 1920
     timer: null, // 지금 재는 중인 읽는 시간
+    guide: null, // 처음 안내: null(아직 첫 책 전), GUIDE_STEPS 중 하나, 'done'
+    opened: false, // 문 밖 마을과 가구 상점이 열렸나(UNLOCK)
   });
+  // 첫 책을 꽂은 뒤 차례로 알려 주는 것. 'shelf'는 저장하지 않는다(다시 열면 걷기부터)
+  const GUIDE_STEPS = ['walk', 'decor', 'read'];
+  // 예시 말고 내 책을 이만큼 꽂으면 문 밖 마을(같이 읽기)과 가구 상점이 열린다. 그 전에는 숨겨 둔다.
+  const UNLOCK = 3;
 
   function normalize(d) {
     const s = fresh();
@@ -227,7 +242,7 @@
           const a = goodAt(it);
           if (!a || !/^[A-Za-z0-9]{1,20}$/.test(id)) return;
           const k = id === 'desk' ? 'desk' : KINDS.has(it.k) ? it.k : OLD_KIND[id];
-          if (k) s.room.items[id] = { ...a, k };
+          if (k) s.room.items[id] = { ...a, k, ...(CLOTH_KINDS.has(k) && CLOTHS.some(c => c.key === it.c) ? { c: it.c } : {}) };
         });
       }
     }
@@ -287,6 +302,10 @@
       });
     });
     s.seq = Math.max(maxN, Number.isInteger(d.seq) ? d.seq : 0);
+    // 처음 안내를 어디까지 봤나. 예전 저장에 책이 있으면 이미 쓰던 사람이라 안내를 띄우지 않는다
+    s.guide = GUIDE_STEPS.includes(d.guide) || d.guide === 'done' ? d.guide : s.books.length ? 'done' : null;
+    // 예전 저장(안내 칸이 없던 때)에 책이 있으면 이미 쓰던 사람이라 처음부터 열어 둔다
+    s.opened = d.opened === true || s.books.filter(b => !b.sample).length >= UNLOCK || (d.guide === undefined && s.books.length > 0);
     if (d.days && typeof d.days === 'object') {
       Object.entries(d.days).slice(-800).forEach(([k, v]) => {
         if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(+v) && +v > 0) s.days[k] = Math.round(+v);
@@ -398,7 +417,20 @@
     add.hidden = !!visiting;
     $('#focus-zoom').hidden = isDesk;
     if (visiting) $('#focus-sort-wrap').hidden = true;
+    // 책상은 책이 누워 쌓여 제목이 안 보이니 목록을 먼저 보여 준다. 누르면 그 책이 열린다
+    const list = $('#desk-list');
+    const books = isDesk ? shown('desk') : [];
+    list.hidden = !books.length;
+    $('#focusbar').classList.toggle('has-list', !!books.length);
+    list.replaceChildren(...books.map(b => el('li', null,
+      el('button', { type: 'button', 'data-book': b.id },
+        el('b', null, b.title),
+        el('span', null, [b.author, b.reading ? (b.at && b.pages ? `읽는 중 ${b.at}/${b.pages}쪽` : '읽는 중') : ''].filter(Boolean).join(' · '))))));
   }
+  $('#desk-list').addEventListener('click', e => {
+    const btn = e.target.closest('[data-book]');
+    if (btn) openPages(btn.dataset.book);
+  });
 
   function render(fresh) {
     $('#room-name').textContent = inTown ? '마을' : visiting ? visiting.name : state.room.name;
@@ -407,6 +439,8 @@
     $('#townbar').hidden = !inTown;
     $('#count-books').textContent = num(state.books.filter(b => !b.reading).length); // 읽는 중인 책은 세지 않는다
     document.documentElement.classList.toggle('is-visit', !!visiting);
+    if (!home.opened && !visiting && home.books.filter(b => !b.sample).length >= UNLOCK) unlock();
+    document.documentElement.classList.toggle('is-locked', !isOpen());
     $('#visit').hidden = !visiting || inTown;
     const pages = state.books.reduce((s, b) => s + (b.reading ? 0 : b.pages || 0), 0);
     $('#count-pages').textContent = pages ? ` · ${num(pages)}쪽` : '';
@@ -426,6 +460,7 @@
     $('#empty').hidden = state.books.length > 0 || !!visiting || inTown;
     markZone();
     renderFocusBar();
+    applyGuide();
     if (window.Room3D) window.Room3D.sync(fresh || new Map());
   }
 
@@ -450,7 +485,7 @@
     $('#view-label').textContent = third ? '1인칭으로' : '3인칭으로';
     const how = matchMedia('(pointer: coarse)').matches ? '왼쪽 손잡이로' : 'W A S D로';
     $('#walk-hint').textContent = inTown ? `바닥을 누르거나 ${how} 걸어 다녀. 집 문으로 걸어가면 들어가.`
-      : third ? `바닥을 누르거나 ${how} 걸어 다녀. 책장을 누르면 가까이 보이고, 문으로 가면 밖이야.`
+      : third ? `바닥을 누르거나 ${how} 걸어 다녀. 책장을 누르면 가까이 ${isOpen() ? '보이고, 문으로 가면 밖이야.' : '보여.'}`
       : `끌거나 화살표로 둘러보고 ${how} 걸어 다녀. 책장을 누르면 가까이 보여.`;
   }
   document.addEventListener('room:view', setHint);
@@ -482,7 +517,8 @@
       const k = e.detail.k || (state.room.items[id] || {}).k || (id === 'desk' ? 'desk' : null);
       if (!k) return;
       if (!state.room.items[id] && Object.keys(state.room.items).length >= 60) { slip({ text: '가구는 60개까지 들일 수 있어.' }); return; }
-      state.room.items[id] = { ...at, k };
+      const old = state.room.items[id];
+      state.room.items[id] = { ...at, k, ...(old && old.c ? { c: old.c } : {}) }; // 옮겨도 천 색은 그대로
     }
     save();
     render();
@@ -503,7 +539,33 @@
     text.textContent = d.bad || (d.name ? `${d.name}: 끌어서 옮기거나 놓을 자리를 눌러.` : '옮길 가구를 끌거나 눌러.');
     text.classList.toggle('is-bad', !!d.bad);
     $('[data-act="rotate"]').disabled = !d.name;
+    renderCloth();
     $('[data-act="remove"]').disabled = !d.name;
+  });
+  // 꾸미기에서 고른 가구가 천을 씌운 것이면 천 색 견본을 보여 준다
+  function renderCloth() {
+    const box = $('#edit-cloth');
+    const id = window.Room3D ? window.Room3D.picked : null;
+    const it = id ? state.room.items[id] || window.Room3D.items()[id] : null; // 방금 들인 가구는 3D에 아직 안 그려졌을 수 있다
+    const on = !!(it && CLOTH_KINDS.has(it.k)) && !visiting;
+    box.hidden = !on;
+    $('#editbar').classList.toggle('has-cloth', on);
+    if (!on) return;
+    const sw = (key, name, hex) => el('button', { type: 'button', class: 'cloth' + (hex ? '' : ' cloth--base'), 'data-cloth': key, title: name, 'aria-label': name,
+      'aria-pressed': String((it.c || '') === key), style: hex ? `--c:${hex}` : null });
+    box.replaceChildren(el('span', null, '천 색'), sw('', '처음 색'), ...CLOTHS.map(c => sw(c.key, c.name, c.hex)));
+  }
+  $('#edit-cloth').addEventListener('click', e => {
+    const b = e.target.closest('[data-cloth]');
+    const id = window.Room3D && window.Room3D.picked;
+    if (!b || !id || visiting) return;
+    settle();
+    const it = state.room.items[id];
+    if (!it) return;
+    if (b.dataset.cloth) it.c = b.dataset.cloth; else delete it.c;
+    save();
+    render();
+    renderCloth();
   });
   document.addEventListener('room:zoom', e => {
     $('#focus-zoom').textContent = e.detail > 1.01 ? '전체 보기' : '가까이 보기';
@@ -516,10 +578,137 @@
   document.addEventListener('room:pick', e => {
     if (e.detail.kind === 'book') openPages(e.detail.id);
     else if (e.detail.kind === 'more') addCase();
-    else if (e.detail.kind === 'door') goTown();
+    else if (e.detail.kind === 'door') { if (isOpen()) goTown(); else lockedDoor(); }
+    else if (e.detail.kind === 'read') { // 소파 앞의 "책 읽기": 멈춰 둔 책이 있으면 이어 읽고, 없으면 고르는 창
+      const t = home.timer;
+      if (t && timerBook()) { if (!t.t0) pauseRead(); else sit(true); }
+      else openRead();
+    }
     else if (e.detail.kind === 'house') enterById(e.detail.id);
     else if (e.detail.kind === 'board') $('#dlg-board').showModal();
   });
+
+  /* ---------- 처음 안내 ----------
+     책이 한 권도 없으면 "그 책 꽂기" 하나만 보인다. 첫 책을 꽂으면 책장 앞에서 꽂히는 걸 보여 주고,
+     걷기, 꾸미기, 책 읽기를 하나씩 알려 준다. 버튼은 알려 줄 때 하나씩 나온다.
+     이미 책이 있는 방(guide 'done')에는 아무것도 바뀌지 않는다. */
+
+  let guideStep = null;  // 'shelf': 첫 책이 꽂힌 책장 앞. 저장하지 않는다
+  let coachHold = false; // 책이 꽂히는 동안은 안내를 띄우지 않는다
+  let shelfText = '';
+  let walkTimer = null;
+  const coarse = () => matchMedia('(pointer: coarse)').matches;
+  const narrowNow = () => matchMedia('(max-width: 720px)').matches;
+
+  function guideNow() {
+    if (visiting || inTown || home.guide === 'done') return null;
+    if (!home.books.length) return 'first';
+    if (guideStep === 'shelf') return 'shelf';
+    return GUIDE_STEPS.includes(home.guide) ? home.guide : 'walk';
+  }
+
+  function applyGuide() {
+    const g = guideNow();
+    const root = document.documentElement;
+    if (g) root.dataset.guide = g; else delete root.dataset.guide;
+    // 빈 방 카드: 처음 온 사람에게는 물음 하나, 버튼 하나
+    const first = g === 'first';
+    $('#empty').classList.toggle('is-first', first);
+    $('#empty-lead').hidden = !first;
+    $('#empty-ask').hidden = !first;
+    $('#empty-text').hidden = first;
+    $('#empty-add').textContent = first ? '그 책 꽂기' : '책 꽂기';
+    $('#empty-sample').textContent = first ? '예시 책으로 먼저 둘러보기' : `예시 ${SAMPLE.length}권으로 채워 보기`;
+
+    const coach = $('#coach');
+    const step = g && g !== 'first' && !coachHold ? g : null;
+    const was = coach.dataset.step || '';
+    coach.hidden = !step;
+    coach.dataset.step = step || '';
+    $$('.is-cue').forEach(b => b.classList.remove('is-cue'));
+    if (step !== 'walk') stopWalkWatch();
+    if (!step) return;
+    const T = {
+      shelf: ['', shelfText, '방 둘러보기'],
+      walk: ['1/3 걷기', coarse() ? '왼쪽 아래 손잡이를 끌어서 걸어 봐. 바닥을 눌러도 거기로 걸어가.' : '바닥을 누르거나 W A S D로 걸어 봐.', '다음'],
+      decor: ['2/3 꾸미기', `${narrowNow() ? '아래' : '오른쪽 위'} 꾸미기에서 벽 색, 빛, 방 크기를 바꾸고 가구를 옮길 수 있어.`, '다음'],
+      read: ['3/3 책 읽기', '읽을 땐 책 읽기를 눌러. 소파에 앉아서 읽는 시간을 재 줘.', '다 봤어'],
+    }[step];
+    $('#coach-step').textContent = T[0];
+    $('#coach-text').textContent = T[1];
+    $('#coach-next').textContent = T[2];
+    if (step === 'decor') $('.actions [data-act="decor"]').classList.add('is-cue');
+    if (step === 'read') $('.sidebtns [data-act="read"]').classList.add('is-cue');
+    if (step === 'walk') startWalkWatch();
+    if (step !== was && narrowNow()) hideSlip(); // 휴대폰에서는 쪽지와 안내가 같은 곳에 떠서 겹친다
+  }
+
+  // 첫 책이 꽂히는 순간: 책장 맨 윗단 왼쪽을 당겨 보고, 카메라가 닿은 뒤에 책이 들어온다
+  function landFirst(b) {
+    guideStep = 'shelf';
+    home.guide = 'walk'; // 다시 열면 걷기부터
+    shelfText = b.where === 'desk'
+      ? '첫 책을 책상에 올려 뒀어. 다 읽었다고 누르면 책장에 꽂혀.'
+      : '첫 책이 꽂혔어. 다 읽을 때마다 여기 한 권씩 늘어나. 책등을 누르면 느낀 점과 좋아하는 문구를 적을 수 있어.';
+    save();
+    coachHold = true;
+    render(new Map([[b.id, 1150]]));
+    if (window.Room3D) window.Room3D.focus(b.where, true);
+    setTimeout(() => announce(b, false), 1300);
+    setTimeout(() => { coachHold = false; applyGuide(); }, 3400);
+  }
+
+  function guideNext() {
+    const g = guideNow();
+    if (g === 'shelf') { guideStep = null; goZone(null); }
+    else if (g === 'walk') home.guide = 'decor';
+    else if (g === 'decor') home.guide = 'read';
+    else if (g === 'read') { endGuide(true); return; }
+    else return;
+    save();
+    applyGuide();
+  }
+
+  function endGuide(tell) {
+    guideStep = null;
+    coachHold = false;
+    home.guide = 'done';
+    save();
+    applyGuide();
+    if (tell) slip({ text: isOpen() ? '이제 버튼이 다 나왔어. 기록에서 지금까지 읽은 걸 한눈에 볼 수 있어.'
+      : `이제 버튼이 다 나왔어. 책이 ${UNLOCK}권 모이면 문 밖 마을과 가구 상점도 열려.` });
+  }
+
+  /* ---------- 나중에 열리는 것: 문 밖 마을(같이 읽기), 가구 상점 ---------- */
+
+  const myBooks = () => home.books.filter(b => !b.sample).length;
+  // 예시 책이 꽂혀 있는 동안에도 열어 둔다(둘러보는 중이니까). 예시를 치우면 다시 닫힌다.
+  const isOpen = () => home.opened || home.books.length >= UNLOCK;
+  function unlock() {
+    home.opened = true;
+    saveHome();
+    setHint();
+    // 방금 꽂은 책의 쪽지(3.8초)가 지나간 뒤에
+    setTimeout(() => slip({ text: `책이 ${UNLOCK}권 모였어. 이제 문 밖 마을에 나가 이웃 서재를 구경할 수 있고, 가구 들이기에 상점도 열렸어.`, act: { label: '밖으로', run: goTown } }), 4200);
+  }
+  function lockedDoor() {
+    slip({ text: `문 밖에는 마을이 있어. 책을 ${UNLOCK}권 꽂으면 열려. 지금 ${myBooks()}권.` });
+  }
+
+  // 걷기: 실제로 조금 걸으면 다음으로 넘어간다
+  function startWalkWatch() {
+    if (walkTimer || !window.Room3D || !window.Room3D.peek) return;
+    let from = null;
+    walkTimer = setInterval(() => {
+      if (!$('#view').dataset.ready) return;
+      const p = window.Room3D.peek().me;
+      if (!from) { from = p; return; }
+      if (Math.hypot(p[0] - from[0], p[1] - from[1]) < 1.2) return;
+      stopWalkWatch();
+      setTimeout(() => { if (guideNow() === 'walk') guideNext(); }, 700);
+    }, 300);
+  }
+  function stopWalkWatch() { clearInterval(walkTimer); walkTimer = null; }
 
   /* ---------- 쪽지(알림) ---------- */
 
@@ -672,9 +861,11 @@
     if (visiting) return;
     editing = id ? state.books.find(b => b.id === id) || null : null;
     const b = editing;
-    $('#book-h').textContent = b ? '책 고치기' : '책 꽂기';
+    const first = !b && guideNow() === 'first'; // 첫 책: 꽂히는 걸 바로 보여 주려고 한 권만, 둘 곳은 묻지 않는다
+    $('#book-h').textContent = b ? '책 고치기' : first ? '첫 책 꽂기' : '책 꽂기';
     $('#book-ok').textContent = b ? '고친 대로 두기' : '꽂기';
-    $('#book-again').hidden = !!b;
+    $('#book-again').hidden = !!b || first;
+    F('where').closest('.f').hidden = first;
     $('#book-edit-tools').hidden = !b;
     $('#book-status').textContent = '';
     resetFind();
@@ -794,6 +985,7 @@
   function submitBook(again) {
     const title = F('title').value.trim();
     if (!title) { setTitleError(true); F('title').focus(); return; }
+    const firstBook = !editing && guideNow() === 'first';
     const p = parseInt(F('pages').value, 10);
     const data = {
       title,
@@ -842,6 +1034,9 @@
       F('color').value = 'auto';
       updatePreview();
       F('title').focus();
+    } else if (firstBook) {
+      dlgBook.close();
+      landFirst(b);
     } else {
       dlgBook.close();
       render(new Map([[b.id, 180]]));
@@ -874,11 +1069,14 @@
     $('#pg-memo').hidden = !b.memo;
     // 별점: 내 책은 눌러서 매기고, 남의 책은 매긴 것만 보인다
     $('#pg-rate').hidden = !!visiting && !b.rating;
+    const standNote = () => { $('#pg-stand').hidden = standBook() !== b; };
     $('#pg-stars').replaceChildren(starRow(b.rating || 0, 'pg-rating', visiting ? null : v => {
       b.rating = v;
       save();
       render();
+      standNote();
     }));
+    standNote();
 
     const ro = !!visiting;
     $('#pg-review-wrap').hidden = ro;
@@ -1045,6 +1243,7 @@
 
   function fillSample() {
     if (visiting) return;
+    const wasFirst = guideNow() === 'first';
     const fresh = new Map();
     const now = new Date();
     let d = new Date(2024, 0, 14);
@@ -1057,6 +1256,13 @@
       state.books.push(b);
       fresh.set(b.id, 60 + i * 28);
     });
+    if (wasFirst) { // 처음 온 사람이 예시부터 봤으면 꽂힌 걸 보여 준 뒤 같은 안내로 이어 간다
+      guideStep = 'shelf';
+      home.guide = 'walk';
+      shelfText = `예시 책 ${SAMPLE.length}권이 꽂혔어. 책이 쌓이면 이런 모습이야. 책등을 누르면 그 책을 펼쳐 볼 수 있어.`;
+      coachHold = true;
+      setTimeout(() => { coachHold = false; applyGuide(); }, 2600);
+    }
     save();
     render(fresh);
     goZone(state.cases[0].id);
@@ -1244,6 +1450,80 @@
   const dlgLog = $('#dlg-log');
   let logSort = { key: 'n', dir: -1 };
 
+  /* ---------- 한눈에 보는 결산(기록 창 맨 위) ----------
+     읽은 날은 시간을 잰 날(days)과 책을 다 읽은 날을 합친 것이다. 오늘 아직 안 읽었으면 어제까지 이어진 날을 센다. */
+  const dayMs = 864e5;
+  const noon = k => Date.parse(`${k}T12:00:00`);
+  function readDays(s) {
+    const set = new Set(Object.keys(s.days || {}).filter(k => s.days[k] > 0));
+    s.books.forEach(b => { if (!b.reading && b.read) set.add(b.read); });
+    return set;
+  }
+  function streakNow(set) {
+    const d = new Date();
+    if (!set.has(iso(d))) d.setDate(d.getDate() - 1);
+    let n = 0;
+    while (set.has(iso(d))) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+  function streakBest(set) {
+    let best = 0, run = 0, prev = null;
+    [...set].sort().forEach(k => {
+      const t = noon(k);
+      run = prev != null && Math.round((t - prev) / dayMs) === 1 ? run + 1 : 1;
+      best = Math.max(best, run);
+      prev = t;
+    });
+    return best;
+  }
+
+  function renderTally(books, done) {
+    $('#tally').hidden = !books.length;
+    if (!books.length) return;
+    const now = new Date();
+    const y = now.getFullYear(), m = now.getMonth() + 1;
+    const ym = `${y}-${String(m).padStart(2, '0')}`;
+    const days = state.days || {};
+    const pagesOf = list => list.reduce((s, b) => s + (b.pages || 0), 0);
+    const inMonth = done.filter(b => b.read.startsWith(ym));
+    const inYear = done.filter(b => b.read.startsWith(String(y)));
+    const monthSec = Object.keys(days).filter(k => k.startsWith(ym)).reduce((s, k) => s + days[k], 0);
+    const allSec = books.reduce((s, b) => s + (b.sec || 0), 0);
+    const set = readDays(state);
+    const run = streakNow(set), best = streakBest(set);
+    const readToday = set.has(today());
+
+    $('#t-month-h').textContent = `${m}월`;
+    $('#t-month').textContent = `${num(inMonth.length)}권`;
+    $('#t-month-sub').textContent = pagesOf(inMonth) ? `${num(pagesOf(inMonth))}쪽` : '';
+    $('#t-year-h').textContent = `${y}년`;
+    $('#t-year').textContent = `${num(inYear.length)}권`;
+    $('#t-year-sub').textContent = pagesOf(inYear) ? `${num(pagesOf(inYear))}쪽` : '';
+    $('#t-time-h').textContent = `${m}월 읽은 시간`;
+    $('#t-time').textContent = monthSec ? span(monthSec) : '0분';
+    $('#t-time-sub').textContent = allSec ? `모두 ${span(allSec)}` : '책 읽기로 재면 쌓여';
+    $('#t-streak').textContent = `${num(run)}일`;
+    $('#t-streak-sub').textContent = visiting ? (best ? `가장 길게 ${num(best)}일` : '')
+      : readToday ? (best > run ? `가장 길게 ${num(best)}일` : '오늘도 읽었어')
+      : `오늘 읽으면 ${num(run + 1)}일`;
+
+    // 이번 달 날짜 칸: 읽은 날은 칠하고 오늘은 테를 두른다
+    const last = new Date(y, m, 0).getDate();
+    const box = $('#t-days');
+    box.style.setProperty('--n', last);
+    let count = 0;
+    box.replaceChildren(...Array.from({ length: last }, (_, i) => {
+      const k = `${ym}-${String(i + 1).padStart(2, '0')}`;
+      const on = set.has(k);
+      if (on) count++;
+      const c = el('i', null);
+      if (on) c.classList.add('is-on');
+      if (k === today()) c.classList.add('is-today');
+      return c;
+    }));
+    $('#t-days-cap').textContent = `${m}월에 읽은 날 ${num(count)}일 · 칠한 칸은 시간을 잰 날이나 책을 다 읽은 날이야.`;
+  }
+
   function renderLog() {
     const books = [...state.books];
     const { key, dir } = logSort;
@@ -1265,6 +1545,7 @@
     const todaySec = state.days ? state.days[today()] || 0 : 0;
     if (secs) sum.push(`잰 시간은 모두 ${span(secs)}${todaySec ? `, 오늘은 ${span(todaySec)}` : ''}.`);
     $('#log-sum').textContent = sum.join(' ');
+    renderTally(books, done);
     $('#log-empty').hidden = !!books.length;
     $('#log-wrap').hidden = !books.length;
 
@@ -1388,17 +1669,24 @@
     'read-open': () => { if (home.timer && !visiting && !inTown) openPages(home.timer.id); },
     decor: () => { renderDecor(); dlgDecor.showModal(); },
     sample: fillSample,
+    'guide-next': guideNext,
+    'guide-skip': () => endGuide(false),
     walk: () => goZone(null),
     act: () => { if (window.Room3D) window.Room3D.act(); },
     edit: () => { if (dlgDecor.open) dlgDecor.close(); if (window.Room3D) window.Room3D.edit(true); },
     rotate: () => { if (window.Room3D) window.Room3D.rotate(); },
     remove: () => { if (window.Room3D) window.Room3D.removePicked(); },
-    shop: () => $('#dlg-shop').showModal(),
+    shop: () => {
+      const store = SHOP_OPEN && isOpen();
+      $('#shop-tabs').hidden = !store;
+      if (!store) $('#shop-tabs [data-tab="base"]').click(); // 닫혀 있으면 기본 가구만
+      $('#dlg-shop').showModal();
+    },
     'edit-done': () => { if (window.Room3D) window.Room3D.edit(false); },
     zoom: () => { if (window.Room3D) window.Room3D.zoom(); },
     view: () => { if (window.Room3D) window.Room3D.setView(window.Room3D.view === '3p' ? '1p' : '3p'); },
-    town: goTown,
-    houses: () => { renderTown(); dlgTown.showModal(); },
+    town: () => (isOpen() ? goTown() : lockedDoor()),
+    houses: () => { if (!isOpen()) { lockedDoor(); return; } renderTown(); dlgTown.showModal(); },
     'go-home': goHome,
     'edit-book': () => { const id = pagesId; dlgPages.close(); openBook(id); },
     'focus-prev': () => stepZone(-1),
@@ -1437,6 +1725,10 @@
     else if (d.act) {
       if (visiting && EDITS.has(d.act)) { slip({ text: '남의 집에서는 구경만 할 수 있어.' }); return; }
       if (ACTS[d.act]) ACTS[d.act]();
+      // 안내가 가리키던 버튼을 직접 눌렀으면 다음으로
+      const g = guideNow();
+      if (d.act === 'decor' && g === 'decor') guideNext();
+      else if (d.act === 'read' && g === 'read') endGuide(false);
     }
     else if (d.visit) visit(d.visit);
     else if (d.shop) { $('#dlg-shop').close(); if (window.Room3D) window.Room3D.addItem(d.shop); }
@@ -1544,9 +1836,16 @@
     if (e.key === 'Escape' && focus && !$('dialog[open]')) goZone(null);
   });
 
+  // 별 다섯 개 받침대에 서는 책: 별 다섯 개를 준 책 가운데 가장 최근에 다 읽은 한 권
+  function standBook(s = state) {
+    return s.books.filter(b => b.rating === 5 && !b.reading)
+      .sort((x, y) => String(y.read || '').localeCompare(String(x.read || '')) || y.n - x.n)[0] || null;
+  }
+
   // 3D 방(room3d.js)이 읽어 가는 것
   window.BookRoom = {
-    CAP, ROW, ROWS, PILE, PAINTS, CATALOG, pad3, spec, shown, inPlace,
+    CAP, ROW, ROWS, PILE, PAINTS, CATALOG, CLOTHS, pad3, spec, shown, inPlace,
+    stand: () => standBook(),
     get state() { return state; },
     get visiting() { return !!visiting; },
     get avatar() { return home.room.avatar; },

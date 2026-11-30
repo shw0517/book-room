@@ -455,6 +455,54 @@ function start() {
     return cv;
   }
 
+  // 폭에 맞게 줄을 나눈다. 띄어쓰기에서 먼저 끊고, 그래도 길면 글자에서. 넘치면 마지막 줄 끝에 …
+  function wrapLines(g, text, max, n) {
+    const out = [];
+    let rest = String(text || '').trim();
+    while (rest && out.length < n) {
+      let i = rest.length;
+      while (i > 1 && g.measureText(rest.slice(0, i)).width > max) i--;
+      if (i < rest.length) { const sp = rest.lastIndexOf(' ', i); if (sp > 0) i = sp; }
+      out.push(rest.slice(0, i).trim());
+      rest = rest.slice(i).trim();
+    }
+    if (rest && out.length) {
+      let t = out[out.length - 1];
+      while (t.length > 1 && g.measureText(t + '…').width > max) t = t.slice(0, -1);
+      out[out.length - 1] = t + '…';
+    }
+    return out;
+  }
+
+  // 받침대에 세운 책의 앞표지. 그림 없이 천 색, 띠, 제목, 지은이만
+  function drawCover(b, s, W, H) {
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    g.fillStyle = s.c;
+    g.fillRect(0, 0, W, H);
+    const sh = g.createLinearGradient(0, 0, W, 0); // 왼쪽 접히는 곳은 조금 어둡게
+    sh.addColorStop(0, 'rgba(0,0,0,0.2)');
+    sh.addColorStop(0.07, 'rgba(0,0,0,0)');
+    sh.addColorStop(1, 'rgba(255,255,255,0.05)');
+    g.fillStyle = sh;
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = s.band;
+    g.fillRect(0, Math.round(H * 0.72), W, Math.max(6, Math.round(H * 0.03)));
+    g.fillStyle = s.ink;
+    g.textAlign = 'center';
+    g.textBaseline = 'alphabetic';
+    const max = W * 0.76, fs = W * 0.105;
+    g.font = `${s.serif ? 800 : 700} ${fs}px ${s.serif ? FONT_SERIF : FONT}`;
+    wrapLines(g, b.title, max, 3).forEach((t, i) => g.fillText(t, W / 2, H * 0.2 + fs + i * fs * 1.3));
+    if (b.author) {
+      g.font = `500 ${W * 0.06}px ${FONT}`;
+      g.globalAlpha = 0.85;
+      g.fillText(wrapLines(g, b.author, max, 1)[0], W / 2, H * 0.87);
+    }
+    return cv;
+  }
+
   // 종이 번호판. parts: [글, 굵기, 색]
   function sign(parts, wM, hM) {
     const W = 512, H = Math.round(512 * hM / wM);
@@ -556,12 +604,12 @@ function start() {
     if (st.room.furnished) {
       Object.entries(saved).forEach(([id, it]) => {
         const k = id === 'desk' ? 'desk' : it.k;
-        if (k === 'desk' || KIND[k]) items[id] = { ...fit(k, it), k };
+        if (k === 'desk' || KIND[k]) items[id] = { ...fit(k, it), k, ...(it.c ? { c: it.c } : {}) };
       });
     } else {
       Object.keys(dflt).forEach(id => {
         const k = id === 'desk' ? 'desk' : BASE[id];
-        items[id] = { ...fit(k, saved[id] || dflt[id]), k };
+        items[id] = { ...fit(k, saved[id] || dflt[id]), k, ...(saved[id] && saved[id].c ? { c: saved[id].c } : {}) };
       });
     }
     if (!items.desk) items.desk = { ...fit('desk', dflt.desk), k: 'desk' }; // 책상은 늘 하나 있다
@@ -872,6 +920,36 @@ function start() {
         y += d.t;
       });
     }
+
+    // 별 다섯 개 받침대: 별 다섯 개를 준 책 가운데 가장 최근에 다 읽은 한 권이 표지를 보이며 선다.
+    // 스탠드 앞, 책상 오른쪽 앞(책 더미 세 개와 화분, 스탠드, 앉아 읽는 책과 안 겹친다). 책장에도 그대로 있다.
+    const star = B.stand && B.stand();
+    if (star) {
+      const s = B.spec(star), d = bookDims(s);
+      const st = new THREE.Group();
+      st.position.set(DESK.w / 2 - 0.19, DESK.h, DESK.d - 0.11); // 책상 윗면(0.74m, 모델에서 잰 값)
+      st.rotation.y = -0.18; // 방 가운데 쪽으로 살짝
+      const pw = d.d + 0.04, pd = 0.11, pt = 0.012, tilt = -0.2; // 받침 폭·깊이·두께, 뒤로 기댄 각
+      const R = new THREE.Euler(tilt, 0, 0);
+      const zb = -0.02; // 책 밑면 뒤 모서리가 받침에 닿는 자리
+      const W = 320, H = Math.round(W * d.h / d.d);
+      const tex = cached(`c|${star.title}|${star.author}|${s.c}|${s.band}|${s.ink}|${s.serif}|${H}`, () => drawCover(star, s, W, H));
+      const front = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, envMapIntensity: envI });
+      const cloth = clothMat(s.c);
+      const bk = new THREE.Mesh(new THREE.BoxGeometry(d.d, d.h, d.t), [M.page, cloth, M.page, M.page, front, cloth]);
+      bk.rotation.x = tilt;
+      bk.position.set(0, pt, zb).sub(new THREE.Vector3(0, -d.h / 2, -d.t / 2).applyEuler(R)); // 뒤 아래 모서리를 받침 위에
+      const lipZ = zb + d.t * Math.cos(tilt) + 0.006; // 책 앞 아래 모서리 바로 앞에 턱
+      const leg = box(pw * 0.5, d.h * 0.62, 0.01, M.woodDark, 0, 0, 0);
+      leg.rotation.x = tilt;
+      leg.position.set(0, pt, zb).add(new THREE.Vector3(0, d.h * 0.31, -0.005).applyEuler(R)); // 책 등 뒤에 기댄 받침 다리
+      const parts = [box(pw, pt, pd, M.woodDark, 0, pt / 2, 0), box(pw, 0.016, 0.012, M.woodDark, 0, pt + 0.008, lipZ), leg];
+      const tagged = m => { m.castShadow = true; m.receiveShadow = true; st.add(m); picks.push(m); return m; };
+      parts.forEach(m => { m.userData = { ...tag }; tagged(m); });
+      bk.userData = { kind: 'book', id: star.id, where: 'desk', item: 'desk', label: `별 다섯 개 · ${star.title}${star.author ? ' · ' + star.author : ''}` };
+      tagged(bk);
+      g.add(st);
+    }
     return placed(g, L.items.desk);
   }
 
@@ -883,6 +961,13 @@ function start() {
     const m = fitted('k:' + it.k, { s: KIT });
     if (m) {
       if (def.flat) m.traverse(o => { if (o.isMesh) { o.material = /Darker/.test(o.material.name) ? M.rugEdge : M.rug; o.castShadow = false; } });
+      // 고른 천 색. 깔개는 가장자리를 조금 어둡게 한다
+      const cloth = it.c && (B.CLOTHS || []).find(c => c.key === it.c);
+      if (cloth) m.traverse(o => {
+        if (!o.isMesh) return;
+        if (def.flat) o.material = clothMat(o.material === M.rugEdge ? '#' + new THREE.Color(cloth.hex).multiplyScalar(0.8).getHexString() : cloth.hex);
+        else if (/^carpet(Blue)?$/.test(o.material.name)) o.material = clothMat(cloth.hex);
+      });
       g.add(m);
       if (id === 'side') put(g, 'plant1', { h: 0.34 }, 0, m.userData.size[1], 0); // 처음 있던 협탁 위의 작은 화분
     }
@@ -1448,7 +1533,7 @@ function start() {
     emit('room:zoom', fz.zoom);
     if (!focus || focus === 'desk') return;
     const p = poseFor(focus);
-    if (fly) flyTo(p.pos, quatLook(p.pos, p.look));
+    if (fly) flyTo(p.pos, quatLook(p.pos, p.look), null, p.look);
     else applyFocusPose();
   }
 
@@ -1469,6 +1554,9 @@ function start() {
       const [dx, dz] = front(L.items.desk, DESK.d / 2 + 0.5);
       see('desk', 'desk', dx, dz, 1.25, '책상 보기');
       see('door', 'door', L.W / 2 - 0.4, L.doorZ, 1.25, '밖으로 나가기');
+      // 빈 소파(내 집이면 책상 의자도) 앞에 서면 책 읽기
+      const taken = new Set(npcs.map(n => n.seat));
+      seatList().forEach(s => { if (!taken.has(s.id)) see('seat', s.id, s.x + s.ent.x * 0.55, s.z + s.ent.z * 0.55, 0.85, '책 읽기'); });
       if (!B.visiting) { const [x, z] = front(L.more, C.depth / 2 + 0.5); see('more', 'more', x, z, 1, '책장 하나 더 놓기'); }
     }
     return best;
@@ -1484,6 +1572,7 @@ function start() {
     else if (near.kind === 'more') emit('room:pick', { kind: 'more' });
     else if (near.kind === 'house') gate({ kind: 'house', id: near.id });
     else if (near.kind === 'board') emit('room:pick', { kind: 'board' });
+    else if (near.kind === 'seat') emit('room:pick', { kind: 'read' }); // 가장 가까운 빈자리, 곧 이 자리에 앉는다
     else gate({ kind: 'door' });
   }
 
@@ -1506,13 +1595,20 @@ function start() {
     tip.style.top = (r.top + (1 - v.y) / 2 * r.height) + 'px';
   }
 
-  function flyTo(pos, quat, after) {
+  function flyTo(pos, quat, after, look) { // look: 닿았을 때 바라볼 점(알면 준다)
     if (calm()) { camera.position.copy(pos); camera.quaternion.copy(quat); tween = null; if (after) after(); return; }
-    tween = { p0: camera.position.clone(), q0: camera.quaternion.clone(), p1: pos, q1: quat, t: 0, dur: 0.75, after };
+    // 바라보는 점도 같이 옮긴다. 위치와 방향을 따로 돌리면 중간에 엉뚱한 곳을 비췄다가 들어온다.
+    const p0 = camera.position.clone(), q0 = camera.quaternion.clone();
+    const dist = p0.distanceTo(pos);
+    const fwd = q => new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+    const l1 = look ? look.clone() : pos.clone().addScaledVector(fwd(quat), Math.max(1.5, dist * 0.4));
+    const l0 = p0.clone().addScaledVector(fwd(q0), Math.max(1.5, p0.distanceTo(l1)));
+    tween = { p0, q0, p1: pos, q1: quat, l0, l1, t: 0, dur: clamp(0.7, 0.5 + dist * 0.03, 1.0), after };
   }
 
   // at: 누른 곳(세계 좌표). 당겨 볼 때 그곳이 가운데 오게 한다.
-  function setFocus(id, quiet, at) {
+  // close: 넓은 화면에서도 당겨서 본다(첫 책이 꽂히는 순간. 가운데를 안 주면 맨 윗단 왼쪽을 본다)
+  function setFocus(id, quiet, at, close) {
     if (place === 'town' || edit) id = null;
     if (id && !poseFor(id)) id = null;
     const was = focus;
@@ -1520,9 +1616,13 @@ function start() {
     if (id !== was) {
       // 폰처럼 좁은 화면에서는 처음부터 당겨서 보여 준다
       const a = id && id !== 'desk' && at ? caseAt(id) : null;
-      fz.zoom = id && id !== 'desk' && narrow() ? 2.4 : 1;
+      fz.zoom = id && id !== 'desk' && (narrow() || close) ? 2.4 : 1;
       fz.cx = a ? lateral(a, at) : null;
       fz.cy = a ? at.y : null;
+      if (close && id !== 'desk') { // 첫 책이 들어갈 맨 윗단 왼쪽 칸을 가운데에
+        fz.cx = -C.innerW / 2 + 0.1;
+        fz.cy = C.plinth + (B.ROWS - 1) * (C.clear + C.board) + C.board + 0.12;
+      }
       sel = -1;
       emit('room:zoom', fz.zoom);
     }
@@ -1530,7 +1630,7 @@ function start() {
     setHover(null);
     if (id) {
       const p = poseFor(id);
-      flyTo(p.pos, quatLook(p.pos, p.look));
+      flyTo(p.pos, quatLook(p.pos, p.look), null, p.look);
     } else if (was) {
       // 보던 가구 앞에 서서 그 가구를 본다
       const a = was === 'desk' ? L.items.desk : caseAt(was);
@@ -2179,7 +2279,7 @@ function start() {
 
   function stepCine(dt) {
     const c = cine, s = c.s;
-    if (!c.hold) c.t += dt;
+    if (!c.freeze) c.t += dt; // freeze는 cineAt으로 세운 경우. 팔 값 hold와 섞지 않는다
     const t = c.t;
     const desk = s.kind === 'desk';
     const P = (out, sideways, y) => new THREE.Vector3(s.x + s.ent.x * out + s.tng.x * sideways * c.sd, y, s.z + s.ent.z * out + s.tng.z * sideways * c.sd);
@@ -2206,10 +2306,14 @@ function start() {
     c.walk = t < 1.5 ? 1 : 0;
     c.sit = jump > 0.45 ? 1 : 0;
     c.hold = t > 3.05 ? s.hold : 0; // 책을 들어 올릴 때 두 팔도 올라온다(책상에서는 책을 책상에 놓는다)
-    // 옆구리에 낀 책을 들어 올려 촥 편다
+    // 옆구리에 낀 책을 앞으로 빼서 촥 편다.
+    // 앉으면 몸이 0.28m 내려가니(몸통 높이 서서 0.32~0.57, 앉아서 0.04~0.29) 책도 같이 내린다.
+    // 머리(앉아서 높이 0.29~0.93, 앞 끝 0.31, probe로 잰 값) 앞을 지나가지 않게 앞으로 먼저 빼고, 그다음 가운데로 모아 올린다.
     const up = easeOut(part(t, 3.0, 3.4));
     const open = easeBack(part(t, 3.28, 3.75));
-    held.position.set(span2(0.27, 0, up), span2(0.42, s.pose.y, up) + Math.sin(up * Math.PI) * 0.16, span2(0.04, s.pose.z, up));
+    const y0 = span2(0.42, 0.12, part(t, 2.5, 2.95));
+    const late = part(up, 0.3, 1);
+    held.position.set(span2(0.27, 0, late), span2(y0, s.pose.y, late), span2(0.04, s.pose.z, Math.min(1, up * 2)));
     held.rotation.set(span2(0, s.pose.tilt, up), span2(Math.PI / 2, Math.PI, up), 0, 'YXZ');
     myBook.set(open * 0.8, easeOut(part(t, 3.4, 4.0)));
 
@@ -2273,7 +2377,7 @@ function start() {
       emit('room:cine', false);
     }
   }
-  const skipCine = () => { if (cine && !cine.hold) cine.t = Math.max(cine.t, CINE_END); };
+  const skipCine = () => { if (cine && !cine.freeze) cine.t = Math.max(cine.t, CINE_END); };
 
   function walk(dt) {
     const tp = third();
@@ -2373,9 +2477,11 @@ function start() {
       else if (tween) {
         tween.t += dt;
         const k = clamp(0, tween.t / tween.dur, 1);
-        const e = 1 - Math.pow(1 - k, 4);
+        const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; // 천천히 떠나서 천천히 닿는다
         camera.position.lerpVectors(tween.p0, tween.p1, e);
-        camera.quaternion.slerpQuaternions(tween.q0, tween.q1, e);
+        const le = 1 - Math.pow(1 - Math.min(1, k / 0.6), 3); // 고개는 먼저 돌린다
+        camera.quaternion.copy(quatLook(camera.position, new THREE.Vector3().lerpVectors(tween.l0, tween.l1, le)));
+        camera.quaternion.slerp(tween.q1, e * e * e * e); // 끝에서 정해 둔 방향에 정확히 닿게
         if (k >= 1) { const a = tween.after; tween = null; if (a) a(); }
       } else if (!focus) {
         walk(dt);
@@ -2458,6 +2564,7 @@ function start() {
         const want = m === hovered ? 0.05 : 0;
         if (u.anim) {
           u.anim.t += dt;
+          m.visible = u.anim.t >= 0; // 들어올 차례가 되기 전에는 허공에 떠 있지 않게 숨긴다
           const k = clamp(0, u.anim.t / 0.6, 1);
           m.position[u.axis] = u.base + u.anim.from * Math.pow(1 - k, 3);
           if (k >= 1) delete u.anim;
@@ -2498,7 +2605,7 @@ function start() {
     if (focus) {
       const p = poseFor(focus);
       if (!p) setFocus(null);
-      else if (!tween) flyTo(p.pos, quatLook(p.pos, p.look));
+      else if (!tween) flyTo(p.pos, quatLook(p.pos, p.look), null, p.look);
     } else {
       me.x = clamp(-L.W / 2 + 0.4, me.x, L.W / 2 - 0.4);
       if (third() && !tween) applyView(false); // 방 크기가 바뀌었으면 한 화면에 다시 맞춘다
@@ -2514,7 +2621,7 @@ function start() {
 
   window.Room3D = {
     sync,
-    focus: id => { if (L) setFocus(id || null); },
+    focus: (id, close) => { if (L) setFocus(id || null, false, null, !!close); },
     setView,
     get view() { return view; },
     get place() { return place; },
@@ -2551,7 +2658,8 @@ function start() {
     moreSpot: () => (L ? { ...layout().more } : null),
     spots: () => (L ? Object.fromEntries(layout().cases.map(c => [c.id, { ...c.at }])) : {}),
     // 지금 방에 놓인 가구(종류와 자리). 처음 배치를 저장으로 옮길 때 쓴다.
-    items: () => (L ? Object.fromEntries(Object.entries(L.items).map(([id, it]) => [id, { k: it.k, x: it.x, z: it.z, r: it.r }])) : {}),
+    items: () => (L ? Object.fromEntries(Object.entries(L.items).map(([id, it]) => [id, { k: it.k, x: it.x, z: it.z, r: it.r, ...(it.c ? { c: it.c } : {}) }])) : {}),
+    get picked() { return edit ? picked : null; }, // 꾸미기에서 고른 가구 id
     zoom: () => setZoom(fz.zoom > 1.01 ? 1 : 2.4, true),
     // 문 밖 마을로 나간다. from: 방금 나온 집
     town: async from => {
@@ -2590,7 +2698,7 @@ function start() {
     },
     // 확인용: 지금 무엇이 그려져 있는지
     // 살펴보기용: 책 읽기 장면을 그 시각에 멈춰 세운다(음수면 풀어 준다)
-    cineAt: t => { if (t < 0) { if (cine) { cine.hold = false; cine.t = 9; } return; } if (!cine) startCine(); if (cine) { cine.t = t; cine.hold = true; } },
+    cineAt: t => { if (t < 0) { if (cine) { cine.freeze = false; cine.t = 9; } return; } if (!cine) startCine(); if (cine) { cine.t = t; cine.freeze = true; } },
     // 살펴보기용: 앉은 자리를 그 방향에서 보는 카메라(앞으로, 옆으로, 높이). 인자 없이 부르면 끈다.
     spy: (out, side, y) => { spyCam = out == null ? null : { out, side, y }; if (!spyCam && L) applyView(false); },
     // 살펴보기용: 지금 자세에서 캐릭터의 부위(뼈)마다 차지하는 범위(캐릭터 발밑 기준, m)
@@ -2617,7 +2725,8 @@ function start() {
       Object.values(parts).forEach(q => ['x', 'y', 'z'].forEach(k => { q[k] = q[k].map(n => +n.toFixed(2)); }));
       return { sitW: +sitW.toFixed(2), avatarY: +avatar.position.y.toFixed(2), parts };
     },
-    peek: () => ({ books: bookMeshes.size, picks: picks.length, focus, view, place, houses: houses.length, W: L && L.W, me: [+me.x.toFixed(2), +me.z.toFixed(2)], cam: camera.position.toArray().map(v => +v.toFixed(2)) }),
+    peek: () => ({ books: bookMeshes.size, picks: picks.length, focus, view, place, houses: houses.length, W: L && L.W, me: [+me.x.toFixed(2), +me.z.toFixed(2)], cam: camera.position.toArray().map(v => +v.toFixed(2)), dir: new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).toArray().map(v => +v.toFixed(2)), near: near && near.label }),
+    walkTo: (x, z) => { me.goal = { x, z }; }, // 확인용: 그 자리로 걸어간다
   };
 
   modelsReady.then(() => {

@@ -143,6 +143,44 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .empty p { font-size: 18px; font-weight: 600; line-height: 1.45; letter-spacing: -0.01em; text-wrap: balance; }
 .empty div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
+/* ---------- 처음 안내 ----------
+   책이 없을 때는 물음 하나와 버튼 하나만. 첫 책을 꽂은 뒤에는 알려 준 버튼만 하나씩 나온다. */
+.empty.is-first { gap: 18px; padding: 26px 24px 18px; }
+.empty .empty__lead { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: -10px; }
+.empty.is-first #empty-ask { font-family: var(--font-serif); font-size: 22px; font-weight: 800; line-height: 1.4; }
+.empty.is-first div { flex-direction: column; align-items: center; gap: 6px; }
+.empty.is-first .btn--primary { height: 48px; padding: 0 30px; font-size: 16px; }
+.empty.is-first [data-act="sample"] {
+  height: auto; padding: 6px 4px; border: 0; background: none;
+  font-size: 13px; font-weight: 600; color: var(--ink-2);
+  text-decoration: underline; text-underline-offset: 3px;
+}
+:root[data-guide] .sidebtns, :root[data-guide] .zones, :root[data-guide] .walkhint, :root[data-guide] .actbtn { display: none; }
+:root[data-guide="first"] .actions, :root[data-guide="shelf"] .actions, :root[data-guide="walk"] .actions { display: none; }
+:root[data-guide] .actions .btn:not([data-act="decor"]) { display: none; }
+:root[data-guide="read"] .sidebtns { display: grid; }
+:root[data-guide="read"] .sidebtns .btn:not([data-act="read"]) { display: none; }
+:root[data-guide="first"] .stick, :root[data-guide="shelf"] .stick, :root[data-guide="shelf"] .focusbar { display: none; }
+:root[data-guide="first"] .is-focus .empty { display: none; } /* 책장을 눌러 가까이 보면 아래 막대의 "여기에 꽂기"가 같은 일을 한다 */
+.coach {
+  left: 50%; bottom: calc(24px + var(--bar)); transform: translateX(-50%);
+  display: grid; gap: 6px;
+  width: min(400px, calc(100vw - 32px)); padding: 15px 18px 12px;
+  border-radius: var(--r-l); background: var(--paper); box-shadow: var(--lift);
+  animation: rise 0.3s var(--ease);
+}
+.coach__step { font-size: 12px; font-weight: 700; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.coach__step:empty { display: none; }
+.coach__text { font-size: 15px; font-weight: 600; line-height: 1.5; color: var(--ink); text-wrap: pretty; }
+.coach__btns { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
+.coach__btns .link { font-size: 13px; color: var(--ink-2); }
+.is-edit .coach { display: none; }
+.is-cue { outline: 2px solid var(--primary); outline-offset: 2px; animation: cue 1.6s var(--ease) infinite; }
+@keyframes cue {
+  0% { box-shadow: 0 0 0 0 oklch(0.36 0.055 var(--h) / 0.5), var(--lift); }
+  70%, 100% { box-shadow: 0 0 0 14px oklch(0.36 0.055 var(--h) / 0), var(--lift); }
+}
+
 .focusbar {
   left: 50%; bottom: calc(22px + var(--bar)); transform: translateX(-50%);
   display: flex; align-items: center; gap: 6px;
@@ -150,7 +188,31 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border-radius: var(--r-l); background: var(--paper); box-shadow: var(--lift);
   animation: rise 0.3s var(--ease);
 }
+.focusbar.has-list { flex-wrap: wrap; justify-content: center; width: min(560px, calc(100vw - 32px)); }
+.desklist {
+  flex: 1 1 100%; order: -1; list-style: none; margin: 0 0 4px; padding: 0;
+  max-height: 34vh; overflow-y: auto; overscroll-behavior: contain;
+  border-bottom: 1px solid var(--line);
+}
+.desklist button {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%;
+  padding: 9px 10px; border: 0; border-radius: var(--r-s); background: none; cursor: pointer;
+  font: inherit; text-align: left; color: var(--ink);
+}
+.desklist button:hover { background: var(--paper-2); }
+.desklist b { font-size: 14px; font-weight: 700; }
+.desklist span { font-size: 12px; color: var(--ink-2); }
+.desklist span:empty { display: none; }
 .focusbar__sep { width: 1px; height: 22px; margin: 0 4px; background: var(--line); flex: none; }
+.cloths { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 100%; padding: 2px 4px 4px; }
+.cloths span { font-size: 13px; color: var(--ink-2); margin-right: 2px; }
+.cloth {
+  width: 28px; height: 28px; padding: 0; cursor: pointer; flex: none;
+  border: 2px solid var(--paper); border-radius: 50%; background: var(--c);
+  box-shadow: 0 0 0 1.5px var(--line);
+}
+.cloth--base { background: linear-gradient(135deg, var(--paper-2) 48%, var(--line) 48%, var(--line) 56%, var(--paper-2) 56%); }
+.cloth[aria-pressed="true"] { box-shadow: 0 0 0 2.5px var(--ink); }
 .focusbar__title { display: flex; align-items: baseline; gap: 8px; padding: 0 4px; white-space: nowrap; font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .focusbar__title b { color: var(--ink); font-weight: 700; }
 .full { font-size: 12px; font-weight: 700; color: var(--stamp); }
@@ -217,9 +279,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .editbar p { font-size: 14px; font-weight: 600; margin-right: 6px; }
 .editbar p.is-bad { color: var(--danger); }
+.editbar.has-cloth { flex-wrap: wrap; width: min(600px, calc(100vw - 24px)); }
+.editbar.has-cloth p { flex: 1; }
+.editbar .cloths { order: -1; border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 2px; }
 /* 가구를 옮기는 동안에는 다른 조작을 치운다 */
 .is-edit .actions, .is-edit .zones, .is-edit .sidebtns, .is-edit .focusbar, .is-edit .actbtn, .is-edit .walkhint, .is-edit .notice { display: none; }
 .is-town .sidebtns [data-act="edit"], .is-visit .sidebtns [data-act="edit"] { display: none; }
+/* 책이 UNLOCK권 모이기 전에는 마을로 가는 버튼을 숨긴다(app.js isOpen) */
+.is-locked .sidebtns [data-act="town"], .is-locked .sidebtns [data-act="houses"] { display: none; }
 
 /* 문을 지날 때 잠깐 덮는 막 */
 .veil { position: fixed; inset: 0; z-index: 8; background: #1b1a18; opacity: 0; pointer-events: none; transition: opacity 0.18s; }
@@ -496,6 +563,19 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .preview__order { font-size: 13px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
 /* 기록 */
+/* 한눈에 보는 결산 */
+.tally { margin-bottom: 16px; padding: 14px 14px 12px; border-radius: var(--r-m); background: var(--paper-2); }
+.tally__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.tally__cell { display: grid; gap: 2px; align-content: start; }
+.tally__cell span { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.tally__cell b { font-size: 26px; font-weight: 800; line-height: 1.15; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.tally__cell small { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; min-height: 1.3em; }
+.tally__days { display: grid; grid-template-columns: repeat(var(--n, 30), minmax(0, 1fr)); gap: 3px; margin-top: 14px; max-width: 560px; }
+.tally__days i { aspect-ratio: 1; border-radius: 3px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); }
+.tally__days i.is-on { background: var(--primary); box-shadow: none; }
+.tally__days i.is-today { box-shadow: inset 0 0 0 1px var(--line), 0 0 0 1.5px var(--ink); }
+.tally__days i.is-on.is-today { box-shadow: 0 0 0 1.5px var(--ink); }
+.tally__cap { margin-top: 8px; font-size: 12px; color: var(--ink-2); }
 .log__sum { margin-bottom: 14px; font-size: 15px; font-weight: 600; }
 .log__tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .log__tools label.btn:has(+ input:focus-visible) { outline: 2px solid var(--stamp); outline-offset: 2px; }
@@ -637,6 +717,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .page__rate { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
 .page__rate-l { font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .page__rate[hidden] { display: none; }
+.page__stand { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+.page__stand[hidden] { display: none; }
 .log td.rate { white-space: nowrap; color: var(--ink-2); }
 
 .page__memo { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.6; }
@@ -695,12 +777,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
     flex-wrap: wrap; justify-content: space-between; gap: 4px;
   }
   .focusbar__sep { display: none; }
+  .focusbar.has-list { width: auto; }
+  .desklist { max-height: 28vh; }
   .focusbar__title { flex: 1; justify-content: center; }
   .focusbar .btn--primary { flex: 1; }
 
   :root.is-town, :root.is-edit { --bar: 0px; }
   .editbar { left: 10px; right: 10px; top: 64px; bottom: auto; transform: none; max-width: none; flex-wrap: wrap; } /* 아래에는 걷는 손잡이가 있어서 위에 둔다 */
   .editbar p { flex: 1 1 100%; }
+  .editbar.has-cloth { width: auto; }
+  .editbar .cloths { order: 0; }
   .editbar .btn { flex: 1; }
   .sidebtns { top: auto; right: 10px; bottom: calc(14px + var(--bar)); }
   .actbtn { bottom: calc(250px + var(--bar)); }
@@ -721,6 +807,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
     .walkhint { left: 12px; }
   }
 
+  /* 처음 안내: 아래 막대가 없는 동안은 그 자리를 비우고, 안내는 걷는 손잡이 위에 */
+  :root[data-guide="first"], :root[data-guide="shelf"], :root[data-guide="walk"] { --bar: 0px; }
+  :root[data-guide] .actions { grid-template-columns: 1fr; }
+  :root[data-guide="read"] .is-focus .sidebtns { display: none; }
+  .coach { left: 10px; right: 10px; width: auto; transform: none; bottom: calc(136px + var(--bar)); }
+  :root[data-guide="shelf"] .coach { bottom: 14px; }
+
   .slip { left: 10px; right: 10px; top: auto; bottom: calc(190px + var(--bar)); max-width: none; translate: none; transform: translateY(14px); }
   .is-focus ~ .slip { bottom: calc(118px + var(--bar)); }
 
@@ -739,6 +832,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .preview__meta { min-height: 0; min-width: 96px; }
 
   .log .opt { display: none; }
+  .tally__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
+  .tally__cell b { font-size: 24px; }
+  .tally__days { gap: 2px; }
 }
 
 @media (max-width: 380px) {

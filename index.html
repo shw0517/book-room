@@ -82,14 +82,27 @@
   </div>
 
   <div class="empty hud" id="empty" hidden>
-    <p>읽은 책을 한 권 꽂아 봐.<br>책장이 차는 게 보여.</p>
+    <p class="empty__lead" id="empty-lead" hidden>읽은 책을 한 권씩 꽂아 두는 내 방이야.</p>
+    <p id="empty-text">읽은 책을 한 권 꽂아 봐.<br>책장이 차는 게 보여.</p>
+    <p id="empty-ask" hidden>마지막으로 다 읽은 책,<br>뭐였어?</p>
     <div>
-      <button type="button" class="btn btn--primary" data-act="add">책 꽂기</button>
-      <button type="button" class="btn" data-act="sample">예시로 채워 보기</button>
+      <button type="button" class="btn btn--primary" data-act="add" id="empty-add">책 꽂기</button>
+      <button type="button" class="btn" data-act="sample" id="empty-sample">예시로 채워 보기</button>
+    </div>
+  </div>
+
+  <!-- 처음 안내: 첫 책을 꽂은 뒤 하나씩 -->
+  <div class="coach hud" id="coach" role="status" aria-live="polite" hidden>
+    <p class="coach__step" id="coach-step"></p>
+    <p class="coach__text" id="coach-text"></p>
+    <div class="coach__btns">
+      <button type="button" class="link" data-act="guide-skip">안내 그만 보기</button>
+      <button type="button" class="btn btn--primary" data-act="guide-next" id="coach-next">다음</button>
     </div>
   </div>
 
   <div class="focusbar hud" id="focusbar" hidden>
+    <ul class="desklist" id="desk-list" aria-label="책상 위 책" hidden></ul>
     <button type="button" class="btn btn--quiet" data-act="walk">
       <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M9 5l-5 5 5 5M4 10h12"/></svg>돌아다니기
     </button>
@@ -109,6 +122,7 @@
 
   <div class="editbar hud" id="editbar" hidden>
     <p id="edit-text" aria-live="polite">옮길 가구를 끌거나 눌러.</p>
+    <div class="cloths" id="edit-cloth" role="group" aria-label="천 색" hidden></div>
     <button type="button" class="btn" data-act="shop">들이기</button>
     <button type="button" class="btn" data-act="rotate" disabled>돌리기</button>
     <button type="button" class="btn" data-act="remove" disabled>빼기</button>
@@ -209,7 +223,7 @@
           <legend>별점</legend>
           <div id="book-stars"></div>
         </fieldset>
-        <p class="hint">안 매겨도 돼. 같은 별을 한 번 더 누르면 지워져.</p>
+        <p class="hint">안 매겨도 돼. 같은 별을 한 번 더 누르면 지워져. 별 다섯 개를 주면 책상 받침대에 세워 둬.</p>
 
         <label class="f">
           <span>한 줄 남기기</span>
@@ -247,6 +261,16 @@
       </button>
     </header>
     <div class="dlg__body">
+      <section class="tally" id="tally" aria-label="한눈에 보는 결산">
+        <div class="tally__grid">
+          <p class="tally__cell"><span id="t-month-h">이번 달</span><b id="t-month"></b><small id="t-month-sub"></small></p>
+          <p class="tally__cell"><span id="t-year-h">올해</span><b id="t-year"></b><small id="t-year-sub"></small></p>
+          <p class="tally__cell"><span id="t-time-h">이번 달 읽은 시간</span><b id="t-time"></b><small id="t-time-sub"></small></p>
+          <p class="tally__cell"><span>연속으로 읽은 날</span><b id="t-streak"></b><small id="t-streak-sub"></small></p>
+        </div>
+        <div class="tally__days" id="t-days" aria-hidden="true"></div>
+        <p class="tally__cap" id="t-days-cap"></p>
+      </section>
       <p class="log__sum" id="log-sum"></p>
       <div class="log__tools">
         <button type="button" class="btn" data-act="export">파일로 내보내기</button>
@@ -361,6 +385,7 @@
         <p class="page__author" id="pg-author"></p>
         <p class="page__meta"><span class="stamp" id="pg-stamp"></span><span id="pg-facts"></span></p>
         <p class="page__rate" id="pg-rate"><span class="page__rate-l">별점</span><span id="pg-stars"></span></p>
+        <p class="page__stand" id="pg-stand" hidden>별 다섯 개 책이라 책상 받침대에 표지가 보이게 세워 뒀어.</p>
         <p class="page__go" id="pg-go">
           <button type="button" class="btn" id="pg-read">이 책 읽기</button>
           <button type="button" class="btn" id="pg-done" hidden>다 읽었어</button>
