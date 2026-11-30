@@ -141,6 +141,11 @@
 </div>
 
 <div class="veil" id="veil" aria-hidden="true"></div>
+<div class="sizebar" id="sizebar" role="status" hidden>
+  <span id="sizebar-text">큰 방 12×9m 미리 보는 중</span>
+  <button type="button" class="btn btn--primary" data-act="size-keep">이 크기로</button>
+  <button type="button" class="btn" data-act="size-back">되돌리기</button>
+</div>
 
 <div class="slip" id="slip" role="status" aria-live="polite" inert>
   <span class="slip__no" id="slip-no"></span>
@@ -363,13 +368,13 @@
 
       <fieldset class="f">
         <legend>방 크기</legend>
+        <p class="sizenow" id="size-now">지금: 보통 방 · 9×7m</p>
         <div class="choice">
-          <label><input type="radio" name="size" value="s">작은 방</label>
-          <label><input type="radio" name="size" value="m">보통</label>
-          <label><input type="radio" name="size" value="l">큰 방</label>
+          <button type="button" class="btn" data-act="size-up" id="size-up">넓혀 보기</button>
+          <button type="button" class="btn" data-act="size-down" id="size-down">좁혀 보기</button>
         </div>
       </fieldset>
-      <p class="hint">방 크기는 이제 책장 수에 따라 저절로 바뀌지 않아. 지금은 시제품이라 그냥 넓힐 수 있어.</p>
+      <p class="hint">누르면 먼저 미리 보여 줘. 마음에 들면 "이 크기로", 아니면 "되돌리기"를 눌러. 집 겉모습은 그대로고 방 안만 바뀌어.</p>
 
       <fieldset class="f">
         <legend>가구</legend>

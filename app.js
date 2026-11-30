@@ -1495,6 +1495,7 @@
   const enterHouse = (next, who) => fade(() => enterHouseNow(next, who));
 
   function goTownNow() {
+    if (sizing) endSizing(false); // 방 크기 미리보기 중에 나가면 되돌린다
     const from = visiting ? visiting.base || visiting.id : 'me';
     state = home;
     visiting = null;
@@ -1515,6 +1516,7 @@
   }
 
   function enterHouseNow(next, who) {
+    if (sizing) endSizing(false);
     state = next;
     visiting = who;
     inTown = false;
@@ -2093,6 +2095,39 @@
     }));
   }
 
+  // 방 크기: 눌러서 미리 보고, 마음에 들면 그 크기로, 아니면 되돌리기(저절로 바뀌지 않는다)
+  const SIZE_ORDER = ['s', 'm', 'l'];
+  const SIZE_NAME = { s: '작은 방 · 7×6m', m: '보통 방 · 9×7m', l: '큰 방 · 12×9m' };
+  let sizing = null; // 미리 보는 중이면 { from }
+  function previewSize(dir) {
+    if (visiting || inTown) return;
+    const from = sizing ? sizing.from : state.room.size || 'm';
+    const next = SIZE_ORDER[SIZE_ORDER.indexOf(state.room.size || 'm') + dir];
+    if (!next) return;
+    sizing = { from };
+    state.room.size = next; // 아직 저장하지 않는다
+    $('#dlg-decor').close();
+    $('#sizebar-text').textContent = `${SIZE_NAME[next]} 미리 보는 중`;
+    $('#sizebar').hidden = false;
+    document.documentElement.classList.add('is-sizing');
+    render();
+  }
+  function endSizing(keep) {
+    if (!sizing) return;
+    const from = sizing.from;
+    sizing = null;
+    $('#sizebar').hidden = true;
+    document.documentElement.classList.remove('is-sizing');
+    if (keep && state.room.size !== from) {
+      save();
+      slip({ text: `방을 ${SIZE_NAME[state.room.size].split(' · ')[0]}으로 바꿨어. 꾸미기에서 언제든 다시 바꿀 수 있어.` });
+    } else {
+      state.room.size = from;
+      render();
+      if (!keep) slip({ text: '방 크기를 되돌렸어.' });
+    }
+  }
+
   function exportFile() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
     const a = el('a', { href: url, download: `book-room-${today()}.json` });
@@ -2144,7 +2179,10 @@
   function renderDecor() {
     $$('#sw-avatar input').forEach(i => { i.checked = i.value === state.room.avatar; });
     $$('input[name="light"]').forEach(i => { i.checked = i.value === (state.room.light || 'auto'); });
-    $$('input[name="size"]').forEach(i => { i.checked = i.value === (state.room.size || 'm'); });
+    const sz = state.room.size || 'm', si = SIZE_ORDER.indexOf(sz);
+    $('#size-now').textContent = `지금: ${SIZE_NAME[sz]}`;
+    $('#size-up').disabled = si >= SIZE_ORDER.length - 1;
+    $('#size-down').disabled = si <= 0;
     $('#in-room-name').value = state.room.name;
     $$('#sw-paint input').forEach(i => { i.checked = i.value === state.room.paint; });
     $$('input[name="open"]').forEach(i => { i.checked = (i.value === 'yes') === !!state.room.open; });
@@ -2212,6 +2250,10 @@
     town: () => (isOpen() ? goTown() : lockedDoor()),
     houses: () => { if (!isOpen()) { lockedDoor(); return; } renderTown(); dlgTown.showModal(); },
     'go-home': goHome,
+    'size-up': () => previewSize(1),
+    'size-down': () => previewSize(-1),
+    'size-keep': () => endSizing(true),
+    'size-back': () => endSizing(false),
     'edit-book': () => { const id = pagesId; dlgPages.close(); openBook(id); },
     'focus-prev': () => stepZone(-1),
     'focus-next': () => stepZone(1),

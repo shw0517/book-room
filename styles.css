@@ -921,3 +921,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* 방 넓히기 미리보기(2026-12-02): 방 크기를 바꿔 보는 동안 아래 가운데에 뜬다 */
+.sizenow { margin: 0 0 8px; font-size: 14px; color: var(--ink-2); }
+.sizebar {
+  position: fixed; z-index: 30; left: 50%; bottom: calc(24px + var(--bar)); translate: -50% 0;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+  max-width: calc(100vw - 32px); padding: 10px 12px 10px 16px;
+  border-radius: var(--r-m); background: var(--paper); box-shadow: var(--lift-2);
+  font-size: 14px; color: var(--ink);
+}
+.sizebar span { font-weight: 600; }
+:root.is-sizing .actions, :root.is-sizing .sidebtns, :root.is-sizing .actbtn, :root.is-sizing .walkhint { display: none; }
