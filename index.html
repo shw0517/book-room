@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@700;800&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261201d">
+<link rel="stylesheet" href="styles.css?v=20261201e">
 </head>
 <body>
 
@@ -22,9 +22,9 @@
   </main>
 
   <header class="hud hud--tl">
-    <div class="idcard">
+    <div class="idcard" data-act="log" title="기록 보기">
       <h1 class="idcard__name" id="room-name">내 방</h1>
-      <p class="idcard__count">읽은 책 <b id="count-books">0</b>권<span id="count-pages"></span></p>
+      <p class="idcard__count"><span id="count-label">읽은 책</span> <b id="count-books">0</b><span id="count-goal"></span>권<span id="count-pages"></span><span id="count-streak"></span></p>
       <button type="button" class="soundbtn" data-act="sound" id="sound-btn" aria-pressed="false" aria-label="배경 소리 켜기" title="배경 소리">
         <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5h3l4-3.5v12l-4-3.5h-3z"/><path class="ic-on" d="M13.5 7.2a4 4 0 010 5.6M15.6 5.2a7 7 0 010 9.6"/><path class="ic-off" d="M13.5 8l4 4M17.5 8l-4 4"/></svg>
       </button>
@@ -264,6 +264,11 @@
       </button>
     </header>
     <div class="dlg__body">
+      <div class="goal" id="t-goal">
+        <p class="goal__text"><span id="t-goal-text"></span><button type="button" class="link" data-act="goal" id="t-goal-btn">목표 정하기</button></p>
+        <div class="goal__bar" id="t-goal-bar" hidden><i></i></div>
+      </div>
+      <p class="log__sample" id="log-sample" hidden><span id="log-sample-text"></span> <button type="button" class="link" data-act="clear-sample">예시 치우기</button></p>
       <section class="tally" id="tally" aria-label="한눈에 보는 결산">
         <div class="tally__grid">
           <p class="tally__cell"><span id="t-month-h">이번 달</span><b id="t-month"></b><small id="t-month-sub"></small></p>
@@ -316,6 +321,10 @@
       </button>
     </header>
     <div class="dlg__body">
+      <div class="decor__quick">
+        <button type="button" class="btn" data-act="decor-edit">가구 옮기기</button>
+        <button type="button" class="btn" data-act="decor-view" id="decor-view-label">1인칭으로 보기</button>
+      </div>
       <label class="f">
         <span>방 이름</span>
         <input id="in-room-name" maxlength="20" autocomplete="off">
@@ -434,6 +443,23 @@
 </dialog>
 
 <!-- 동네 -->
+<dialog class="dlg" id="dlg-goal" aria-labelledby="goal-h">
+  <form class="dlg__in" id="goal-form">
+    <header class="dlg__head">
+      <h2 id="goal-h">올해 목표</h2>
+      <button type="button" class="iconbtn" data-close aria-label="닫기">
+        <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </header>
+    <div class="dlg__body">
+      <label class="f"><span><span id="goal-year"></span>에 몇 권 읽을까?</span>
+        <input type="number" id="goal-in" min="1" max="1000" inputmode="numeric" placeholder="예: 24"></label>
+      <p class="hint">정하면 다음 책이 들어갈 책장에 남은 칸이 흐리게 비고, 목표 칸에 리본이 달려. 비우면 목표를 지워.</p>
+    </div>
+    <footer class="dlg__foot"><button type="button" class="btn" data-close>취소</button><button type="submit" class="btn btn--primary">정하기</button></footer>
+  </form>
+</dialog>
+
 <dialog class="dlg" id="dlg-lift" aria-labelledby="lift-h">
   <div class="dlg__in">
     <header class="dlg__head">
@@ -591,7 +617,7 @@
 <p class="err" id="err" role="alert" hidden></p>
 <script>
   // 이 화면이 어느 판인지. 올릴 때마다 여기와 아래 ?v= 값을 같이 바꾼다(브라우저가 예전 파일을 쓰지 않게).
-  window.BUILD = '20261201d';
+  window.BUILD = '20261201e';
   // 화면이 멈출 만한 오류가 나면 위에 글자로 띄운다. Safari처럼 콘솔을 보기 어려운 곳에서 원인을 알려고.
   addEventListener('error', e => {
     const p = document.getElementById('err');
@@ -600,7 +626,7 @@
     p.hidden = false;
   });
 </script>
-<script src="app.js?v=20261201d"></script>
-<script type="module" src="room3d.js?v=20261201d"></script>
+<script src="app.js?v=20261201e"></script>
+<script type="module" src="room3d.js?v=20261201e"></script>
 </body>
 </html>

@@ -736,6 +736,23 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .page__log-h b { margin-left: 6px; color: var(--ink); }
 .page__log ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
 .page__log li { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; border-bottom: 1px solid var(--line, rgba(0,0,0,.08)); }
+/* 화면 정리(2026-12-01): 위 한 줄(누르면 기록), 아래 버튼 셋, 옆에는 책 읽기만. 1인칭과 가구 옮기기는 꾸미기 창 안에 */
+#count-pages, .zones { display: none !important; }
+.sidebtns [data-act="view"], .sidebtns [data-act="town"], .sidebtns [data-act="edit"] { display: none; }
+:root:not(.is-town) .sidebtns [data-act="houses"] { display: none; }
+:root:not(.is-1p) .stick { display: none; }
+:root:not([data-guide="walk"]) .walkhint { display: none; }
+.idcard { cursor: pointer; }
+.decor__quick { display: flex; gap: 8px; margin-bottom: 14px; }
+.decor__quick .btn { flex: 1; }
+.goal { margin-bottom: 12px; }
+.goal[hidden] { display: none; }
+.goal__text { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; }
+.goal__bar { margin-top: 6px; height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.goal__bar[hidden] { display: none; }
+.goal__bar i { display: block; height: 100%; width: calc(var(--k, 0) * 100%); background: #b43a2e; border-radius: inherit; }
+.log__sample { font-size: 13px; color: var(--ink-2); margin-bottom: 10px; }
+.log__sample[hidden] { display: none; }
 .lift { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
 .lift__btn { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper, #fff); color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .lift__btn b { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid currentColor; font-size: 16px; }

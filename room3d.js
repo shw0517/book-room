@@ -239,6 +239,8 @@ function start() {
     page: new THREE.MeshStandardMaterial({ color: '#efe6d2', roughness: 0.95 }),
     metal: new THREE.MeshStandardMaterial({ color: '#3a3936', roughness: 0.45, metalness: 0.6 }),
     crt: new THREE.MeshStandardMaterial({ color: '#d8d0bc', roughness: 0.6 }), // 옛날 모니터의 누런 플라스틱
+    ghost: new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: 0.22, depthWrite: false, roughness: 1 }), // 목표까지 남은 빈 칸
+    ribbon: new THREE.MeshStandardMaterial({ color: '#b43a2e', roughness: 0.7 }),
     shade: new THREE.MeshStandardMaterial({ color: '#2f6b57', roughness: 0.5, side: THREE.DoubleSide, emissive: '#ffcf8a', emissiveIntensity: 0.25 }),
     bulb: new THREE.MeshBasicMaterial({ color: '#fff0cf' }),
     pane: new THREE.MeshBasicMaterial({ color: '#e4f0ff' }),
@@ -776,7 +778,25 @@ function start() {
     ['침묵의 봄', '레이첼 카슨'], ['월든', '소로'], ['군주론', '마키아벨리'], ['국가', '플라톤'], ['니코마코스 윤리학', '아리스토텔레스'], ['명상록', '마르쿠스 아우렐리우스'],
     ['에세', '몽테뉴'], ['팡세', '파스칼'], ['자유론', '존 스튜어트 밀'], ['국부론', '애덤 스미스'], ['차라투스트라는 이렇게 말했다', '니체'], ['논어', '공자'],
     ['도덕경', '노자'], ['장자', '장자'], ['열하일기', '박지원'], ['목민심서', '정약용'], ['난중일기', '이순신'], ['징비록', '류성룡'],
-    ['정의란 무엇인가', '마이클 샌델'], ['죽음의 수용소에서', '빅터 프랭클'], ['안네의 일기', '안네 프랑크'], ['시간의 역사', '스티븐 호킹'], ['페르마의 마지막 정리', '사이먼 싱'], ['광장', '최인훈'],
+    ['정의란 무엇인가', '마이클 샌델'], ['죽음의 수용소에서', '빅터 프랭클'], ['안네의 일기', '안네 프랑크'], ['시간의 역사', '스티븐 호킹'], ['페르마의 마지막 정리', '사이먼 싱'],
+    ['홍길동전', '허균'], ['구운몽', '김만중'], ['춘향전', '작자 미상'], ['박씨전', '작자 미상'], ['금오신화', '김시습'], ['허생전', '박지원'],
+    ['동백꽃', '김유정'], ['봄봄', '김유정'], ['감자', '김동인'], ['배따라기', '김동인'], ['B사감과 러브레터', '현진건'], ['벙어리 삼룡이', '나도향'],
+    ['님의 침묵', '한용운'], ['사슴', '백석'], ['정지용 시집', '정지용'], ['청록집', '박목월 외'], ['서시', '윤동주'], ['향수', '정지용'],
+    ['원미동 사람들', '양귀자'], ['장마', '윤흥길'], ['관촌수필', '이문구'], ['객지', '황석영'], ['손님', '황석영'], ['오래된 정원', '황석영'],
+    ['인간 시장', '김홍신'], ['우리들의 일그러진 영웅', '이문열'], ['젊은 날의 초상', '이문열'], ['새의 선물', '은희경'], ['마이너 리그', '은희경'], ['모순', '양귀자'],
+    ['리진', '신경숙'], ['검은 꽃', '김영하'], ['퀴즈쇼', '김영하'], ['너의 목소리가 들려', '김영하'], ['나의 라임오렌지나무', '바스콘셀로스'], ['꽃들에게 희망을', '트리나 폴러스'],
+    ['갈매기의 꿈', '리처드 바크'], ['모모', '미하엘 엔데'], ['끝없는 이야기', '미하엘 엔데'], ['샬롯의 거미줄', 'E. B. 화이트'], ['마틸다', '로알드 달'], ['찰리와 초콜릿 공장', '로알드 달'],
+    ['오즈의 마법사', '프랭크 바움'], ['피터 팬', '제임스 배리'], ['정글북', '키플링'], ['80일간의 세계 일주', '쥘 베른'], ['해저 2만 리', '쥘 베른'], ['삼총사', '뒤마'],
+    ['몬테크리스토 백작', '뒤마'], ['셜록 홈즈의 모험', '코난 도일'], ['바스커빌가의 개', '코난 도일'], ['그리고 아무도 없었다', '애거사 크리스티'], ['오리엔트 특급 살인', '애거사 크리스티'], ['환상의 여인', '윌리엄 아이리시'],
+    ['양들의 침묵', '토머스 해리스'], ['용의자 X의 헌신', '히가시노 게이고'], ['나미야 잡화점의 기적', '히가시노 게이고'], ['상실의 시대', '무라카미 하루키'], ['1Q84', '무라카미 하루키'], ['키친', '요시모토 바나나'],
+    ['마음', '나쓰메 소세키'], ['나는 고양이로소이다', '나쓰메 소세키'], ['라쇼몽', '아쿠타가와'], ['금각사', '미시마 유키오'], ['아Q정전', '루쉰'], ['광인일기', '루쉰'],
+    ['삼국지', '나관중'], ['수호지', '시내암'], ['서유기', '오승은'], ['홍루몽', '조설근'], ['붉은 수수밭', '모옌'], ['허삼관 매혈기', '위화'],
+    ['인생', '위화'], ['고도를 기다리며', '사뮈엘 베케트'], ['인형의 집', '입센'], ['갈매기', '체호프'], ['벚꽃 동산', '체호프'], ['세일즈맨의 죽음', '아서 밀러'],
+    ['욕망이라는 이름의 전차', '테네시 윌리엄스'], ['로미오와 줄리엣', '셰익스피어'], ['오셀로', '셰익스피어'], ['베니스의 상인', '셰익스피어'], ['한여름 밤의 꿈', '셰익스피어'], ['템페스트', '셰익스피어'],
+    ['실낙원', '존 밀턴'], ['캔터베리 이야기', '초서'], ['돈 후안', '바이런'], ['악의 꽃', '보들레르'], ['풀잎', '월트 휘트먼'], ['기탄잘리', '타고르'],
+    ['예언자', '칼릴 지브란'], ['맹자', '맹자'], ['대학·중용', '공자 문하'], ['순수이성비판', '칸트'], ['방법서설', '데카르트'],
+    ['리바이어던', '홉스'], ['사회계약론', '루소'], ['에밀', '루소'], ['종의 기원', '찰스 다윈'], ['꿈의 해석', '프로이트'], ['역사란 무엇인가', 'E. H. 카'],
+    ['로마인 이야기', '시오노 나나미'], ['그리스 로마 신화', '토마스 불핀치'], ['침묵의 세계', '막스 피카르트'],
   ];
   // 책등 그림을 한 장(2048px)에 모아 둔다. 한 칸 40x320px, 306칸. 같은 제목은 지은이 있는 판과 없는 판 두 가지(색이 달라진다).
   let libAtlas = null;
@@ -1373,6 +1393,7 @@ function start() {
     }
 
     const list = B.shown(c.id);
+    const rowEnd = []; // 줄마다 마지막 책이 끝난 자리(목표 칸을 이어 그릴 때)
     for (let r = 0; r < B.ROWS; r++) {
       const slice = list.slice(r * B.ROW, (r + 1) * B.ROW);
       const specs = slice.map(b => B.spec(b));
@@ -1399,6 +1420,32 @@ function start() {
         bookMeshes.set(b.id, m);
         cur += t;
       });
+      rowEnd[r] = cur;
+    }
+
+    // 올해 목표까지 남은 칸: 다음 책이 들어갈 책장에 흐린 빈 책을 세우고, 마지막(목표) 칸에 붉은 리본을 단다
+    const gl = B.goal;
+    if (gl && gl.caseId === c.id && !B.visiting) {
+      const tg = 0.034, gh = C.clear * 0.82, gd = 0.15;
+      let r = Math.floor(list.length / B.ROW), inRow = list.length % B.ROW, cur = inRow ? rowEnd[r] : -hw + 0.006, last = null;
+      const room = Math.min(gl.left, B.CAP - list.length);
+      for (let k = 0; k < room; k++) {
+        if (cur + tg > hw - 0.004 || inRow >= B.ROW) { r++; cur = -hw + 0.006; inRow = 0; } // 폭이나 칸 수가 차면 다음 줄
+        if (r >= B.ROWS) break;
+        const y0 = C.plinth + (B.ROWS - 1 - r) * (C.clear + C.board) + C.board;
+        const gm = new THREE.Mesh(new THREE.BoxGeometry(tg - 0.004, gh, gd), M.ghost);
+        gm.position.set(cur + tg / 2, y0 + gh / 2, C.depth - 0.014 - gd / 2);
+        g.add(gm);
+        last = { x: cur + tg / 2, y: y0 + C.clear };
+        cur += tg;
+        inRow++;
+      }
+      if (last) { // 목표 칸 위에서 늘어진 리본
+        const rb = box(0.016, 0.24, 0.004, M.ribbon, last.x, last.y - 0.12, C.depth + 0.004, false);
+        const tail = box(0.016, 0.03, 0.004, M.ribbon, last.x, last.y - 0.255, C.depth + 0.004, false);
+        tail.rotation.z = 0.5;
+        g.add(rb, tail);
+      }
     }
 
     // 번호판
@@ -1554,7 +1601,44 @@ function start() {
       scr.userData.own = [scr.material];
       [...crt, scr].forEach(m => { m.userData = { ...crtTag, own: m.userData.own }; g.add(m); picks.push(m); });
     }
+    // 탁상 달력: 이번 달 읽은 날을 칠한다(내 방만). 누르면 기록 창. 모니터와 화분 사이 빈 곳(x -0.12~0.04, z 0.11~0.19)
+    const mo = B.month;
+    if (mo) {
+      const key = `cal|${mo.y}-${mo.m}|${mo.today}|${mo.days.join(',')}`;
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.13), new THREE.MeshStandardMaterial({ map: cached(key, () => drawCalendar(mo)), roughness: 0.9 }));
+      face.position.set(-0.04, DESK.h + 0.065 * Math.cos(0.3), 0.15 + 0.065 * Math.sin(0.3));
+      face.rotation.x = -0.3;
+      const back = box(0.16, 0.13, 0.006, M.woodDark, -0.04, DESK.h + 0.062, 0.12, false);
+      back.rotation.x = 0.3;
+      const calTag = { kind: 'cal', item: 'desk' };
+      face.userData = { ...calTag, own: [face.material] };
+      back.userData = { ...calTag };
+      g.add(face, back);
+      picks.push(face, back);
+    }
     return placed(g, L.items.desk);
+  }
+
+  // 탁상 달력 그림: 위에 달, 아래 날짜 칸(읽은 날은 붉게, 오늘은 테두리)
+  function drawCalendar(mo) {
+    const cv = document.createElement('canvas');
+    cv.width = 320; cv.height = 260;
+    const g = cv.getContext('2d');
+    g.fillStyle = PAPER; g.fillRect(0, 0, 320, 260);
+    g.fillStyle = '#b43a2e'; g.fillRect(0, 0, 320, 44);
+    g.fillStyle = '#fff'; g.font = `800 28px ${FONT}`; g.textBaseline = 'middle'; g.textAlign = 'center';
+    g.fillText(`${mo.m + 1}월`, 160, 23);
+    const first = new Date(mo.y, mo.m, 1).getDay(), last = new Date(mo.y, mo.m + 1, 0).getDate(), set = new Set(mo.days);
+    const cw = 40, ch = 33, ox = 20, oy = 54;
+    g.font = `700 17px ${FONT}`;
+    for (let d = 1; d <= last; d++) {
+      const i = first + d - 1, x = ox + (i % 7) * cw, y = oy + Math.floor(i / 7) * ch;
+      if (set.has(d)) { g.fillStyle = '#c0583f'; g.fillRect(x + 3, y + 3, cw - 6, ch - 6); }
+      if (d === mo.today) { g.strokeStyle = INK; g.lineWidth = 3; g.strokeRect(x + 3, y + 3, cw - 6, ch - 6); }
+      g.fillStyle = set.has(d) ? '#fff' : INK;
+      g.fillText(String(d), x + cw / 2, y + ch / 2 + 1);
+    }
+    return cv;
   }
 
   // 옛날 모니터 화면: 어두운 초록 바탕에 밝은 초록 글자
@@ -2688,12 +2772,13 @@ function start() {
     else if (u.kind === 'desk') { if (focus !== 'desk') setFocus('desk'); }
     else if (u.kind === 'crt') emit('room:pick', { kind: 'search' }); // 책상의 옛날 모니터: 찾기 창
     else if (u.kind === 'lift') emit('room:pick', { kind: 'lift' }); // 도서관 엘리베이터
+    else if (u.kind === 'cal') emit('room:pick', { kind: 'log' }); // 책상의 탁상 달력: 기록 창
   }
 
   const pts = new Map();   // 화면에 닿아 있는 손가락(또는 마우스)
   let pinch = null;        // 두 손가락으로 벌리고 오므리는 중
   let moving = null;       // 가구 옮기기에서 끌고 있는 가구
-  const ZOOM_RANGE = { in: [1, 4], town: [0.4, 2.5] }; // 마을은 더 멀리 빼서 큰 건물이 한눈에 들어오게
+  const ZOOM_RANGE = { in: [1, 4], town: [0.3, 2.5] }; // 마을은 더 멀리 빼서 큰 건물이 한눈에 들어오게
   const span = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   const aim = e => {
     const r = canvas.getBoundingClientRect();
