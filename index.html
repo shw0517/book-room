@@ -482,6 +482,25 @@
   </div>
 </dialog>
 
+<dialog class="dlg" id="dlg-sound" aria-labelledby="sound-h">
+  <div class="dlg__in">
+    <header class="dlg__head">
+      <h2 id="sound-h">소리</h2>
+      <button type="button" class="iconbtn" data-close aria-label="닫기">
+        <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </header>
+    <div class="dlg__body">
+      <label class="sndrow"><input type="checkbox" id="snd-music"><span><b>피아노</b><small>잔잔한 피아노 녹음 세 곡을 차례로 틀어.</small></span></label>
+      <label class="sndrow"><input type="checkbox" id="snd-amb"><span><b>주변 소리</b><small>방은 창밖 빗소리, 끝판왕 서재는 벽난로, 도서관은 조용한 공기, 마을은 바람과 새(밤엔 풀벌레), 개울과 분수 곁은 물소리. 옮겨 가면 천천히 바뀌어.</small></span></label>
+      <p class="hint" id="snd-now"></p>
+      <button type="button" class="btn" id="snd-next">다음 곡</button>
+      <p class="hint">피아노: 바흐 평균율 1권 전주곡 1번, 골드베르크 변주곡 아리아(연주 Kimiko Ishizaka), 사티 짐노페디 1번(연주 Teknopazzo). Wikimedia Commons, CC0. 들을 때 인터넷으로 불러와. 주변 소리는 파일 없이 코드로 만든 소리야.</p>
+    </div>
+    <footer class="dlg__foot"><button type="button" class="btn btn--primary" data-close>다 됐어</button></footer>
+  </div>
+</dialog>
+
 <dialog class="dlg" id="dlg-goal" aria-labelledby="goal-h">
   <form class="dlg__in" id="goal-form">
     <header class="dlg__head">

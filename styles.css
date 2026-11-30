@@ -933,3 +933,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .sizebar span { font-weight: 600; }
 :root.is-sizing .actions, :root.is-sizing .sidebtns, :root.is-sizing .actbtn, :root.is-sizing .walkhint { display: none; }
+
+/* 소리 창(2026-12-02): 피아노와 주변 소리를 따로 켠다 */
+.sndrow { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.sndrow input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; accent-color: var(--primary); }
+.sndrow span { display: grid; gap: 4px; }
+.sndrow b { font-size: 15px; color: var(--ink); }
+.sndrow small { font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+#snd-now:empty { display: none; }

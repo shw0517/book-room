@@ -1229,74 +1229,157 @@
 
   /* ---------- 배경 소리: 파일 없이 코드로 만든 잔잔한 소리(빗소리, 장작 타는 소리, 느린 화음) ----------
      음악 파일은 약관을 확인한 곳에서만 가져오기로 해서, 그 전까지는 이것만 쓴다. 켜고 끄는 건 이 브라우저에만 기억한다. */
+  // 배경 소리(2026-12-02): 피아노(녹음)와 주변 소리(코드로 만든 소리)를 따로 켠다. 처음에는 둘 다 꺼져 있다.
+  // 피아노는 Wikimedia Commons의 CC0 녹음을 그 주소에서 그대로 불러온다(내려받아 두지 않는다). 확인: research/2026-12-02 피아노 음원 확인.md
+  const COMMONS = 'https://upload.wikimedia.org/wikipedia/commons/transcoded/';
+  const PIANO = [
+    { title: '바흐, 평균율 1권 전주곡 1번', by: 'Kimiko Ishizaka', src: COMMONS + 'b/b6/Kimiko_Ishizaka_-_Bach_-_Well-Tempered_Clavier%2C_Book_1_-_01_Prelude_No._1_in_C_major%2C_BWV_846.ogg/Kimiko_Ishizaka_-_Bach_-_Well-Tempered_Clavier%2C_Book_1_-_01_Prelude_No._1_in_C_major%2C_BWV_846.ogg.mp3' },
+    { title: '사티, 짐노페디 1번', by: 'Teknopazzo', src: COMMONS + 'b/b7/Gymnopedie_No._1..ogg/Gymnopedie_No._1..ogg.mp3' },
+    { title: '바흐, 골드베르크 변주곡 아리아', by: 'Kimiko Ishizaka', src: COMMONS + 'e/e6/Kimiko_Ishizaka_-_01_-_Aria.ogg/Kimiko_Ishizaka_-_01_-_Aria.ogg.mp3' },
+  ];
   const SOUND_KEY = 'book-room.sound';
-  let audio = null; // { ctx, master, timers }
-  function soundStart() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return false;
-    if (audio) { audio.ctx.resume(); audio.master.gain.setTargetAtTime(0.5, audio.ctx.currentTime, 0.6); return true; }
-    const ctx = new AC();
-    const master = ctx.createGain();
-    master.gain.value = 0;
-    master.connect(ctx.destination);
-    master.gain.setTargetAtTime(0.5, ctx.currentTime, 0.8);
-    // 빗소리: 걸러 낸 잡음이 천천히 커졌다 작아진다
-    const len = ctx.sampleRate * 3, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+  const soundPref = () => {
+    try { const v = JSON.parse(localStorage.getItem(SOUND_KEY) || '{}'); return { music: !!(v && v.music), amb: !!(v && v.amb) }; } catch (e) { return { music: false, amb: false }; }
+  };
+  let pref = soundPref();
+  let audio = null; // { ctx, master, musicG, ambG, layers, el, track, timers }
+  function noiseBuf(ctx, kind) { // 'white' 또는 'brown'(낮게 웅웅), 4초를 돌린다
+    const len = ctx.sampleRate * 4, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
     let last = 0;
-    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5 + w * 0.06; }
-    const rain = ctx.createBufferSource(); rain.buffer = buf; rain.loop = true;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
-    const rg = ctx.createGain(); rg.gain.value = 0.18;
-    const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.07; lg.gain.value = 0.05;
-    lfo.connect(lg); lg.connect(rg.gain); lfo.start();
-    rain.connect(lp); lp.connect(rg); rg.connect(master); rain.start();
-    // 장작 타는 소리: 짧은 딱 소리가 띄엄띄엄
-    const crackle = () => {
-      const t = ctx.currentTime, n = ctx.createBufferSource(), b2 = ctx.createBuffer(1, 600, ctx.sampleRate), c2 = b2.getChannelData(0);
-      for (let i = 0; i < 600; i++) c2[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / 600, 3);
-      n.buffer = b2;
-      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800 + Math.random() * 2500;
-      const g = ctx.createGain(); g.gain.value = 0.05 + Math.random() * 0.12;
-      n.connect(hp); hp.connect(g); g.connect(master); n.start(t);
-    };
-    // 느린 화음: 부드러운 소리가 8초마다 바뀐다
-    const CH = [[220, 277.2, 329.6, 415.3], [196, 246.9, 293.7, 370], [174.6, 220, 261.6, 329.6], [196, 246.9, 293.7, 392]];
-    let ci = 0;
-    const chord = () => {
-      const t = ctx.currentTime;
-      CH[ci++ % CH.length].forEach((f, k) => {
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = k ? 'sine' : 'triangle';
-        o.frequency.value = f / (k ? 1 : 2);
-        g.gain.setValueAtTime(0, t);
-        g.gain.linearRampToValueAtTime(0.035, t + 2.5);
-        g.gain.linearRampToValueAtTime(0, t + 9.5);
-        o.connect(g); g.connect(master); o.start(t); o.stop(t + 10);
-      });
-    };
-    chord();
-    const timers = [setInterval(chord, 8000), setInterval(() => { if (Math.random() < 0.55) crackle(); }, 380)];
-    audio = { ctx, master, timers };
-    return true;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      if (kind === 'brown') { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w * 0.5;
+    }
+    // 끝과 처음을 이어 붙인 자리에서 딱 소리가 나지 않게 양 끝을 살짝 겹친다
+    const fade = Math.floor(ctx.sampleRate * 0.05);
+    for (let i = 0; i < fade; i++) { const k = i / fade; d[i] = d[i] * k + d[len - fade + i] * (1 - k); }
+    return buf;
   }
-  function soundStop() {
+  function audioInit() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    const ctx = new AC();
+    const master = ctx.createGain(); master.gain.value = 0.9; master.connect(ctx.destination);
+    const musicG = ctx.createGain(); musicG.gain.value = 0; musicG.connect(master);
+    const ambG = ctx.createGain(); ambG.gain.value = 0; ambG.connect(master);
+    const white = noiseBuf(ctx, 'white'), brown = noiseBuf(ctx, 'brown');
+    // 한 겹: 잡음 → 거르개 → 세기. 세기는 곳마다 바꾼다
+    const layer = (buf, type, freq, q) => {
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; if (q) f.Q.value = q;
+      const g = ctx.createGain(); g.gain.value = 0;
+      src.connect(f); f.connect(g); g.connect(ambG); src.start(ctx.currentTime + Math.random());
+      return g;
+    };
+    const sway = (g, hz, depth) => { const o = ctx.createOscillator(), og = ctx.createGain(); o.frequency.value = hz; og.gain.value = depth; o.connect(og); og.connect(g.gain); o.start(); };
+    const layers = {
+      rain: layer(brown, 'lowpass', 1500),          // 창밖 빗소리(방, 다락)
+      fire: layer(brown, 'lowpass', 240),           // 벽난로의 낮은 불 소리(끝판왕 서재). 탁탁 소리는 뺐다
+      air: layer(brown, 'lowpass', 380),            // 도서관의 조용한 공기
+      wind: layer(white, 'bandpass', 420, 0.6),     // 마을 바람
+      water: layer(white, 'bandpass', 1700, 0.45),  // 개울과 분수
+    };
+    sway(layers.wind, 0.06, 0.02);
+    sway(layers.fire, 0.31, 0.03);
+    // 새소리(낮, 마을)와 귀뚜라미(밤, 마을): 짧은 소리를 띄엄띄엄
+    const critters = ctx.createGain(); critters.gain.value = 0; critters.connect(ambG);
+    layers.critters = critters;
+    const chirp = () => {
+      if (critters.gain.value < 0.01) return;
+      const t = ctx.currentTime, night = isNight();
+      const n = night ? 3 : 1 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) {
+        const o = ctx.createOscillator(), g = ctx.createGain(), at = t + i * (night ? 0.09 : 0.16);
+        o.type = 'sine';
+        if (night) o.frequency.setValueAtTime(4300, at);
+        else { const f0 = 2300 + Math.random() * 1400; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(f0 * (1.25 + Math.random() * 0.3), at + 0.08); }
+        g.gain.setValueAtTime(0, at);
+        g.gain.linearRampToValueAtTime(night ? 0.025 : 0.05, at + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0005, at + (night ? 0.06 : 0.12));
+        o.connect(g); g.connect(critters); o.start(at); o.stop(at + 0.2);
+      }
+    };
+    const el = new Audio();
+    el.crossOrigin = 'anonymous'; // Commons가 교차 출처를 허락한다(그래야 세기를 고를 수 있다)
+    el.preload = 'none';
+    try { ctx.createMediaElementSource(el).connect(musicG); } catch (e) { /* 못 이으면 그냥 element 소리로 나온다 */ }
+    el.addEventListener('ended', () => nextTrack());
+    el.addEventListener('error', () => { if (pref.music) slip({ text: '피아노를 불러오지 못했어. 인터넷이 이어져 있는지 봐 줘.' }); });
+    audio = { ctx, master, musicG, ambG, layers, el, track: Math.floor(Math.random() * PIANO.length), timers: [] };
+    audio.timers.push(setInterval(() => { if (Math.random() < 0.4) chirp(); }, 1400), setInterval(soundPlace, 1000));
+    return audio;
+  }
+  const isNight = () => { const h = new Date().getHours(); return h >= 19 || h < 6; };
+  function nextTrack(first) {
     if (!audio) return;
-    audio.master.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.3);
-    setTimeout(() => { if (audio && audio.master.gain.value < 0.01) audio.ctx.suspend(); }, 1500);
+    if (!first) audio.track = (audio.track + 1) % PIANO.length;
+    const t = PIANO[audio.track];
+    audio.el.src = t.src;
+    if (pref.music) audio.el.play().catch(() => {});
+    renderSoundNow();
   }
-  const soundOn = () => { try { return localStorage.getItem(SOUND_KEY) === '1'; } catch (e) { return false; } };
-  function setSound(on) {
-    try { localStorage.setItem(SOUND_KEY, on ? '1' : '0'); } catch (e) { /* 기억 못 해도 지금은 된다 */ }
-    const ok = on ? soundStart() : (soundStop(), true);
-    const btn = $('#sound-btn');
-    btn.setAttribute('aria-pressed', String(on && ok));
-    btn.setAttribute('aria-label', on && ok ? '배경 소리 끄기' : '배경 소리 켜기');
+  // 지금 있는 곳에 맞는 주변 소리 세기
+  function ambMix() {
+    const z = { rain: 0, fire: 0, air: 0, wind: 0, water: 0, critters: 0 };
+    const spot = window.Room3D && window.Room3D.soundSpot ? window.Room3D.soundSpot() : null;
+    if (inTown) { z.wind = 0.07; z.critters = 1; z.water = 0.03 + 0.3 * (spot ? spot.water : 0); return z; }
+    const th = state.theme;
+    if (th === 'library') { z.fire = 0.5; z.rain = 0.05; }
+    else if (th === 'publib') { z.air = 0.16; if (state.floor && state.floor.style === 'view') z.wind = 0.03; }
+    else if (th === 'park') { z.water = 0.22; z.wind = 0.04; z.critters = 1; }
+    else { z.rain = isNight() ? 0.17 : 0.1; z.air = 0.04; }
+    return z;
   }
+  function soundPlace() { // 곳을 옮기면 2초쯤에 걸쳐 바뀐다
+    if (!audio) return;
+    const t = audio.ctx.currentTime, mix = ambMix();
+    Object.entries(audio.layers).forEach(([k, g]) => g.gain.setTargetAtTime(mix[k] || 0, t, 0.8));
+    audio.musicG.gain.setTargetAtTime(pref.music ? (inTown ? 0.32 : 0.42) : 0, t, 0.6);
+    audio.ambG.gain.setTargetAtTime(pref.amb ? 1 : 0, t, 0.6);
+  }
+  function applySound() {
+    const any = pref.music || pref.amb;
+    if (!any && !audio) { renderSoundBtn(); return; }
+    if (!audio && !audioInit()) { renderSoundBtn(); return; }
+    audio.ctx.resume();
+    if (pref.music) { if (!audio.el.src) nextTrack(true); else audio.el.play().catch(() => {}); }
+    else audio.el.pause();
+    soundPlace();
+    if (!any) setTimeout(() => { if (audio && !pref.music && !pref.amb) audio.ctx.suspend(); }, 1600);
+    renderSoundBtn();
+  }
+  function setSound(next) {
+    pref = { ...pref, ...next };
+    try { localStorage.setItem(SOUND_KEY, JSON.stringify(pref)); } catch (e) { /* 기억 못 해도 지금은 된다 */ }
+    applySound();
+  }
+  function renderSoundBtn() {
+    const on = pref.music || pref.amb, btn = $('#sound-btn');
+    btn.setAttribute('aria-pressed', String(on));
+    btn.setAttribute('aria-label', on ? '소리 고르기(켜져 있음)' : '소리 고르기(꺼져 있음)');
+  }
+  function renderSoundNow() {
+    const now = $('#snd-now');
+    if (!now) return;
+    const t = audio && PIANO[audio.track];
+    now.textContent = pref.music && t ? `지금 피아노: ${t.title} · 연주 ${t.by}` : '';
+  }
+  const dlgSound = $('#dlg-sound');
+  function openSound() {
+    $('#snd-music').checked = pref.music;
+    $('#snd-amb').checked = pref.amb;
+    renderSoundNow();
+    dlgSound.showModal();
+  }
+  $('#snd-music').addEventListener('change', e => setSound({ music: e.target.checked }));
+  $('#snd-amb').addEventListener('change', e => setSound({ amb: e.target.checked }));
+  $('#snd-next').addEventListener('click', () => { if (!pref.music) setSound({ music: true }); else nextTrack(); });
+  renderSoundBtn();
   // 켜 둔 채 다시 열었으면 첫 손길에 다시 켠다(브라우저가 소리를 먼저 막아서)
-  if (soundOn()) addEventListener('pointerdown', () => setSound(true), { once: true });
+  if (pref.music || pref.amb) addEventListener('pointerdown', () => applySound(), { once: true });
   document.addEventListener('visibilitychange', () => {
-    if (!audio || !soundOn()) return;
-    if (document.hidden) audio.ctx.suspend(); else audio.ctx.resume();
+    if (!audio || !(pref.music || pref.amb)) return;
+    if (document.hidden) { audio.ctx.suspend(); audio.el.pause(); } else { audio.ctx.resume(); if (pref.music) audio.el.play().catch(() => {}); }
   });
 
   /* ---------- 찾기(책상의 옛날 모니터): 제목, 지은이, 메모, 느낀 점, 좋아하는 문구에서 ---------- */
@@ -2242,7 +2325,7 @@
     'edit-done': () => { if (window.Room3D) window.Room3D.edit(false); },
     zoom: () => { if (window.Room3D) window.Room3D.zoom(); },
     view: () => { if (window.Room3D) window.Room3D.setView(window.Room3D.view === '3p' ? '1p' : '3p'); },
-    sound: () => setSound($('#sound-btn').getAttribute('aria-pressed') !== 'true'),
+    sound: () => openSound(), // 위 카드의 스피커: 피아노와 주변 소리를 따로 켜고 끈다
     goal: openGoal,
     paste: () => { $('#paste-in').value = ''; renderPaste(); dlgPaste.showModal(); },
     'decor-edit': () => { $('#dlg-decor').close(); if (window.Room3D) window.Room3D.edit(true); },
@@ -2423,6 +2506,8 @@
     get floor() { return state.floor || null; },
     // 내 방의 올해 목표: 남은 칸을 비워 둘 책장(다음 책이 들어갈 곳)
     get goal() { if (visiting || inTown) return null; const g = goalNow(); return g && g.left ? { ...g, caseId: firstFree() } : null; },
+    // 확인용: 배경 소리 상태(피아노가 실제로 도는지)
+    get sound() { return audio ? { pref, ctx: audio.ctx.state, paused: audio.el.paused, at: +audio.el.currentTime.toFixed(1), ready: audio.el.readyState, err: audio.el.error && audio.el.error.code, music: +audio.musicG.gain.value.toFixed(2), amb: +audio.ambG.gain.value.toFixed(2) } : { pref }; },
     // 내 방 왼쪽 벽 계단 문(2층 다락): 열렸나, 몇 권에 열리나. 내 방이 아니면 null
     get attic() { return visiting || inTown || state.theme ? null : { open: myBooks() >= ATTIC_AT, need: ATTIC_AT }; },
     // 내가 읽은 시간 모두(초). 마을의 내 집 앞 나무가 이만큼 자란다

@@ -4480,6 +4480,12 @@ function start() {
     peek: () => ({ books: bookMeshes.size, picks: picks.length, focus, view, place, houses: houses.length, W: L && L.W, me: [+me.x.toFixed(2), +me.z.toFixed(2)], cam: camera.position.toArray().map(v => +v.toFixed(2)), dir: new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).toArray().map(v => +v.toFixed(2)), near: near && near.label }),
     walkTo: (x, z) => { me.goal = { x, z }; me.route = null; }, // 확인용: 그 자리로 걸어간다
     go: (x, z) => (place === 'town' ? townGo(x, z) : goRoute([{ x, z }])), // 확인용: 누른 것처럼(가구·개울을 돌아서)
+    // 배경 소리가 묻는 것: 마을에서 개울·분수에 얼마나 가까운지(0~1)
+    soundSpot: () => {
+      if (place !== 'town') return { water: 0 };
+      const d = Math.min(Math.abs(me.x - streamX(me.z)) - STREAM.half, Math.hypot(me.x - PARKT.x, me.z - PARKT.z) - 1);
+      return { water: clamp(0, 1 - d / 10, 1) };
+    },
     stats: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, shown: townCull.filter(o => o.visible).length, all: townCull.length }), // 확인용: 그리는 양
   };
 
