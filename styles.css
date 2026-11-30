@@ -736,6 +736,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .page__log-h b { margin-left: 6px; color: var(--ink); }
 .page__log ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
 .page__log li { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; border-bottom: 1px solid var(--line, rgba(0,0,0,.08)); }
+.lift { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.lift__btn { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper, #fff); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.lift__btn b { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid currentColor; font-size: 16px; }
+.lift__btn:hover:not(:disabled) { background: rgba(0,0,0,.04); }
+.lift__btn.is-here { opacity: .55; cursor: default; }
 .srch__q { width: 100%; margin: 8px 0 10px; padding: 10px 12px; font-size: 16px; border-radius: 10px; border: 1px solid var(--line, rgba(0,0,0,.15)); background: var(--paper, #fff); color: inherit; }
 .srch { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 52vh; overflow: auto; }
 .srch__hit { width: 100%; text-align: left; display: grid; gap: 2px; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line, rgba(0,0,0,.1)); background: transparent; color: inherit; font: inherit; cursor: pointer; }

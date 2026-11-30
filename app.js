@@ -127,57 +127,63 @@
       },
     },
     {
-      // 마을 사람이 다 같이 쓰는 도서관(예시). 끝판왕 서재처럼 그리고, 앉을 자리를 많이 둔다. 빈자리에는 나도 앉을 수 있다.
-      id: 'n5', name: '마을 도서관', word: '누구나 들어와 앉아서 읽는 곳.', open: true, paint: 'night', light: 'night',
-      size: 'l', theme: 'library',
-      caseAt: { x: 5.85, z: 1.0, r: 3 },
+      // 마을 사람이 다 같이 쓰는 공공 도서관(예시). 서가, 분류 표지, 열람 탁자, 천장 조명은 room3d.js의 buildPublib()가 그린다.
+      // 나무 의자는 열람 탁자에 맞춰 둔다(탁자 가장자리에서 사람까지 0.22m). 빈자리에는 나도 앉을 수 있다.
+      id: 'n5', name: '마을 도서관', word: '누구나 들어와 앉아서 읽는 곳.', open: true, paint: 'jade', light: 'day',
+      size: 'l', theme: 'publib',
+      caseAt: { x: 5.85, z: 0.2, r: 3 }, // 새로 들어온 책
       items: {
-        desk: { k: 'desk', x: 3.0, z: -2.55, r: 0 },
-        sofaA: { k: 'loungeSofa', x: -2.3, z: -1.55, r: 0 },
-        sofaB: { k: 'loungeSofa', x: 1.0, z: -1.55, r: 0 },
-        tableA: { k: 'tableCoffee', x: -2.3, z: -0.35, r: 0 },
-        tableB: { k: 'tableCoffee', x: 1.0, z: -0.35, r: 0 },
-        chairA: { k: 'loungeChair', x: -3.75, z: 1.15, r: 1 },
-        chairB: { k: 'loungeChair', x: -3.75, z: 2.55, r: 1 },
-        chairC: { k: 'loungeChair', x: 3.55, z: 1.15, r: 3 },
-        chairD: { k: 'loungeChair', x: 3.55, z: 2.55, r: 3 },
-        chairE: { k: 'loungeChair', x: -0.9, z: 2.0, r: 1 },
-        chairF: { k: 'loungeChair', x: 0.9, z: 2.0, r: 3 },
-        sideA: { k: 'sideTable', x: -3.75, z: 1.85, r: 1 },
-        sideB: { k: 'sideTable', x: 3.55, z: 1.85, r: 3 },
-        lampA: { k: 'lampRoundFloor', x: -4.0, z: -1.6, r: 0 },
+        desk: { k: 'desk', x: 4.3, z: 1.9, r: 1 }, // 대출·반납 책상
+        c1n1: { k: 'chair', x: -4.4, z: 0.95, r: 0 }, c1n2: { k: 'chair', x: -3.6, z: 0.95, r: 0 }, c1n3: { k: 'chair', x: -2.8, z: 0.95, r: 0 },
+        c1s1: { k: 'chair', x: -4.4, z: 2.55, r: 2 }, c1s2: { k: 'chair', x: -3.6, z: 2.55, r: 2 }, c1s3: { k: 'chair', x: -2.8, z: 2.55, r: 2 },
+        c2n1: { k: 'chair', x: -1.4, z: 0.95, r: 0 }, c2n2: { k: 'chair', x: -0.6, z: 0.95, r: 0 }, c2n3: { k: 'chair', x: 0.2, z: 0.95, r: 0 },
+        c2s1: { k: 'chair', x: -1.4, z: 2.55, r: 2 }, c2s2: { k: 'chair', x: -0.6, z: 2.55, r: 2 }, c2s3: { k: 'chair', x: 0.2, z: 2.55, r: 2 },
+        sofa: { k: 'loungeSofa', x: 4.9, z: -2.4, r: 3 }, // 편히 읽는 구석
+        seatA: { k: 'loungeChair', x: 3.4, z: -1.6, r: 0 }, // 엘리베이터(뒤 벽 x 4.2) 앞을 비운다
+        lampA: { k: 'lampRoundFloor', x: 5.4, z: -3.95, r: 0 },
+        plantA: { k: 'pottedPlant', x: -5.4, z: 3.9, r: 0 },
       },
       readers: [
         { seat: 'desk', avatar: 'female-b', sec: 6120, color: '#3f2a1d', who: '사서' },
-        { seat: 'sofaA', avatar: 'male-b', sec: 2410, color: '#5a1f1b', who: '이웃' },
-        { seat: 'sofaB', avatar: 'female-c', sec: 1730, color: '#27324a', who: '이웃' },
-        { seat: 'chairA', avatar: 'male-d', sec: 980, color: '#2f3b2a', who: '이웃' },
-        { seat: 'chairC', avatar: 'female-e', sec: 3300, color: '#7a5a35', who: '이웃' },
-        { seat: 'chairF', avatar: 'male-e', sec: 420, color: '#8c3b26', who: '이웃' },
+        { seat: 'c1n2', avatar: 'male-b', sec: 2410, color: '#5a1f1b', who: '이웃' },
+        { seat: 'c1s3', avatar: 'female-c', sec: 1730, color: '#27324a', who: '이웃' },
+        { seat: 'c2n1', avatar: 'male-d', sec: 980, color: '#2f3b2a', who: '이웃' },
+        { seat: 'c2s2', avatar: 'female-e', sec: 3300, color: '#7a5a35', who: '이웃' },
+        { seat: 'sofa', avatar: 'male-e', sec: 420, color: '#8c3b26', who: '이웃' },
       ],
       pick: [1, 5, 6, 7, 9, 13, 16, 19, 21, 22, 23, 26, 30, 32, 33, 37, 38, 39],
       reviews: { 6: '도서관 창가 자리에서 다 읽었어. 다들 조용히 넘기는 소리가 좋았어.' },
     },
-    {
-      // 책 읽는 공원(예시). 벽 대신 생울타리, 분수 둘레에 긴 의자. 나눔 책장 하나.
-      id: 'n6', name: '책 읽는 공원', word: '분수 소리 들으면서 벤치에서 읽어.', open: true, paint: 'jade', light: 'auto',
-      size: 'l', theme: 'park',
-      caseAt: { x: 5.2, z: 0.9, r: 3 },
-      items: {
-        desk: { k: 'desk', x: 4.55, z: -3.45, r: 0 },
-        bN1: { k: 'benchCushion', x: -0.76, z: -2.25, r: 0 }, bN2: { k: 'benchCushion', x: 0, z: -2.25, r: 0 }, bN3: { k: 'benchCushion', x: 0.76, z: -2.25, r: 0 },
-        bW1: { k: 'benchCushion', x: -3.35, z: -0.56, r: 1 }, bW2: { k: 'benchCushion', x: -3.35, z: 0.2, r: 1 }, bW3: { k: 'benchCushion', x: -3.35, z: 0.96, r: 1 },
-        bE1: { k: 'benchCushion', x: 3.35, z: -0.56, r: 3 }, bE2: { k: 'benchCushion', x: 3.35, z: 0.2, r: 3 }, bE3: { k: 'benchCushion', x: 3.35, z: 0.96, r: 3 },
-      },
-      readers: [
-        { seat: 'bN1', avatar: 'female-f', sec: 1260, color: '#27324a', who: '이웃' },
-        { seat: 'bW2', avatar: 'male-f', sec: 2050, color: '#5a1f1b', who: '이웃' },
-        { seat: 'bE3', avatar: 'male-g', sec: 640, color: '#2f3b2a', who: '이웃' },
-      ],
-      pick: [0, 2, 4, 10, 12, 14, 18, 25, 29, 34],
-      reviews: {},
-    },
   ];
+
+  // 마을 도서관의 층. 1층은 NEIGHBORS의 n5이고, 2~5층은 n5를 바탕으로 만든다. 엘리베이터로 오간다(마을에는 1층만 집으로 선다).
+  const LIB_FLOORS = [
+    { n: 1, name: '1층 · 대출과 열람' },
+    { n: 2, name: '2층 · 문학', labels: ['810 한국 문학', '820 중국 문학', '830 일본 문학', '840 영미 문학', '850 독일 문학'],
+      readers: [['c1n1', 'female-a', 1520], ['c2s1', 'male-c', 2890], ['sofa', 'female-d', 640]], pick: [0, 2, 4, 8, 11, 12, 14, 15, 18, 20, 25, 29] },
+    { n: 3, name: '3층 · 인문과 역사', labels: ['100 철학', '200 종교', '300 사회과학', '900 역사', '980 지리'],
+      readers: [['c1s2', 'male-a', 3410], ['c2n3', 'female-f', 1210], ['seatA', 'male-g', 760]], pick: [3, 10, 17, 21, 22, 23, 24, 27, 28, 31] },
+    { n: 4, name: '4층 · 과학과 예술', labels: ['400 자연과학', '500 기술과학', '600 예술', '700 언어', '000 총류'],
+      readers: [['c1n3', 'female-c', 980], ['c2s3', 'male-b', 2200]], pick: [21, 22, 30, 31, 34, 35, 36, 37] },
+    { n: 5, name: '5층 · 전망 열람실', lounge: true,
+      readers: [['lnS1', 'female-e', 1880], ['lnC2', 'male-d', 520], ['lnC4', 'female-b', 3050]], pick: [1, 5, 6, 9, 13, 16, 19, 26] },
+  ];
+  // 5층 전망 열람실: 왼쪽 큰 창을 보고 소파와 안락의자가 줄지어 있다
+  const LOUNGE_ITEMS = {
+    desk: { k: 'desk', x: 4.3, z: 1.9, r: 1 },
+    lnS1: { k: 'loungeSofa', x: -4.5, z: -2.2, r: 3 }, lnS2: { k: 'loungeSofa', x: -4.5, z: 0.4, r: 3 }, lnS3: { k: 'loungeSofa', x: -4.5, z: 3.0, r: 3 },
+    lnC1: { k: 'loungeChair', x: -2.2, z: -2.6, r: 3 }, lnC2: { k: 'loungeChair', x: -2.2, z: -1.2, r: 3 }, lnC3: { k: 'loungeChair', x: -2.2, z: 0.2, r: 3 },
+    lnC4: { k: 'loungeChair', x: -2.2, z: 1.6, r: 3 }, lnC5: { k: 'loungeChair', x: -2.2, z: 3.0, r: 3 },
+    lnT1: { k: 'sideTable', x: -3.25, z: -0.9, r: 0 }, lnT2: { k: 'sideTable', x: -3.25, z: 1.7, r: 0 },
+    plantA: { k: 'pottedPlant', x: 1.2, z: -3.9, r: 0 }, plantB: { k: 'pottedPlant', x: -5.4, z: 4.0, r: 0 },
+    lampA: { k: 'lampRoundFloor', x: 0.4, z: 0.4, r: 0 },
+  };
+  function libFloor(f) {
+    const base = NEIGHBORS.find(n => n.id === 'n5');
+    if (f.n === 1) return base;
+    return { ...base, id: `n5-${f.n}`, items: f.lounge ? LOUNGE_ITEMS : base.items, pick: f.pick, reviews: {},
+      readers: f.readers.map(([seat, avatar, sec], i) => ({ seat, avatar, sec, color: ['#3d6e8f', '#c46a4a', '#5b8a5a', '#8a5a8f'][i % 4], who: '이웃' })) };
+  }
 
   const NS = 'http://www.w3.org/2000/svg';
   const PLUS = 'M10 4v12M4 10h12';
@@ -661,6 +667,7 @@
     else if (e.detail.kind === 'more') addCase();
     else if (e.detail.kind === 'door') { if (isOpen()) goTown(); else lockedDoor(); }
     else if (e.detail.kind === 'search') openSrch();
+    else if (e.detail.kind === 'lift') openLift();
     else if (e.detail.kind === 'read') { // 소파 앞의 "책 읽기": 멈춰 둔 책이 있으면 이어 읽고, 없으면 고르는 창
       const t = home.timer;
       if (t && timerBook()) { if (!t.t0) pauseRead(); else sit(true); }
@@ -1365,6 +1372,7 @@
     });
     h.readers = n.readers || []; // 저장하지 않는 값
     h.theme = n.theme || null;   // 저장하지 않는 값. 'library'면 3D가 끝판왕 서재로 그린다
+    h.floor = n.theme === 'publib' ? LIB_FLOORS.find(f => (f.n === 1 ? 'n5' : `n5-${f.n}`) === n.id) || null : null; // 도서관이면 몇 층인지
     return h;
   }
 
@@ -1395,7 +1403,7 @@
   const enterHouse = (next, who) => fade(() => enterHouseNow(next, who));
 
   function goTownNow() {
-    const from = visiting ? visiting.id : 'me';
+    const from = visiting ? visiting.base || visiting.id : 'me';
     state = home;
     visiting = null;
     inTown = true;
@@ -1425,6 +1433,26 @@
     render();
     setHint();
   }
+
+  // 엘리베이터: 층을 고르면 문이 닫혔다 열리며 그 층으로
+  const dlgLift = $('#dlg-lift');
+  function openLift() {
+    const now = state.floor ? state.floor.n : 1;
+    $('#lift-list').replaceChildren(...LIB_FLOORS.slice().reverse().map(f => el('li', null,
+      el('button', { type: 'button', class: 'lift__btn' + (f.n === now ? ' is-here' : ''), 'data-floor': f.n, disabled: f.n === now ? '' : null },
+        el('b', null, `${f.n}`), el('span', null, f.name.replace(/^\d층 · /, ''))))));
+    dlgLift.showModal();
+  }
+  $('#lift-list').addEventListener('click', e => {
+    const b = e.target.closest('[data-floor]');
+    if (!b) return;
+    const f = LIB_FLOORS.find(x => x.n === +b.dataset.floor);
+    dlgLift.close();
+    const n = libFloor(f);
+    enterHouse(houseOf(n), { id: n.id, name: `마을 도서관 ${f.n}층`, base: 'n5' });
+    const last = f.name.charCodeAt(f.name.length - 1), batchim = last >= 0xac00 && last <= 0xd7a3 && (last - 0xac00) % 28 > 0;
+    slip({ text: `띵. ${f.name}${batchim ? '이야' : '야'}.` });
+  });
 
   function visit(id) {
     const n = NEIGHBORS.find(n => n.id === id);
@@ -1499,6 +1527,7 @@
     const ok = window.Room3D.read(!!on && !inTown, { color: b ? spec(b).c : null, show: !!show });
     document.documentElement.classList.toggle('is-seated', !!window.Room3D.seated);
     // 앉을 소파가 없으면 서서 읽는다(시간은 그대로 간다)
+    if (on && !ok && inTown) slip({ text: '서서 읽는 중이야. 공원 긴 의자 앞에서 "책 읽기"를 누르면 앉아.' });
     if (on && show && !ok && !inTown) {
       slip({ text: visiting ? '빈 소파가 없어서 서서 읽어. 시간은 그대로 가.' : '앉을 소파가 없어서 서서 읽어. 꾸미기의 가구 들이기에서 안락의자를 들이면 거기 앉아.' });
     }
@@ -1507,7 +1536,7 @@
   document.addEventListener('room:readers', e => {
     const n = e.detail | 0;
     $('#readers').hidden = n < 1;
-    $('#readers-text').textContent = `지금 이 방에서 책 읽는 사람 ${n}명`;
+    $('#readers-text').textContent = inTown ? `지금 공원에서 책 읽는 사람 ${n}명` : `지금 이 방에서 책 읽는 사람 ${n}명`;
   });
   document.addEventListener('room:stand', () => document.documentElement.classList.remove('is-seated'));
   // 읽는 동안 걸으려 하면: 움직이려면 먼저 멈추게 한다
@@ -2086,6 +2115,8 @@
     get readers() { return state.readers || []; },
     // 예시 집의 꾸밈 테마('library' 끝판왕 서재). 내 방은 늘 null
     get theme() { return state.theme || null; },
+    // 마을 도서관이면 그 층({ n, name, labels, lounge })
+    get floor() { return state.floor || null; },
     // 내가 재고 있는 읽는 시간(초). 재는 게 없으면 null
     get readSec() { return home.timer ? timerSec() : null; },
     // 마을에 서 있는 집들. 내 집은 가운데쯤에 둔다.
