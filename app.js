@@ -162,11 +162,11 @@
     // style: 층마다 다른 모습(room3d.js의 PUB_STYLE). lit 따뜻한 나무와 안락의자 구석, hist 짙은 나무와 지구본·지도·긴 탁자,
     // sci 하얀 벽과 그림 액자·행성 모형·이젤, view 유리벽과 화분·빈백
     { n: 2, name: '2층 · 문학', style: 'lit', labels: ['810 한국 문학', '820 중국 문학', '830 일본 문학', '840 영미 문학', '850 독일 문학'],
-      readers: [['c1n1', 'female-a', 1520], ['c2s1', 'male-c', 2890], ['nkA', 'female-d', 640]], pick: [0, 2, 4, 8, 11, 12, 14, 15, 18, 20, 25, 29] },
+      readers: [['sofaA', 'female-a', 1520], ['armL', 'male-c', 2890], ['win2', 'female-d', 640]], pick: [0, 2, 4, 8, 11, 12, 14, 15, 18, 20, 25, 29] },
     { n: 3, name: '3층 · 인문과 역사', style: 'hist', labels: ['100 철학', '200 종교', '300 사회과학', '900 역사', '980 지리'],
-      readers: [['c1s2', 'male-a', 3410], ['c2n3', 'female-f', 1210], ['seatA', 'male-g', 760]], pick: [3, 10, 17, 21, 22, 23, 24, 27, 28, 31] },
+      readers: [['ln2', 'male-a', 3410], ['ls3', 'female-f', 1210], ['kc2', 'male-g', 760]], pick: [3, 10, 17, 21, 22, 23, 24, 27, 28, 31] },
     { n: 4, name: '4층 · 과학과 예술', style: 'sci', labels: ['400 자연과학', '500 기술과학', '600 예술', '700 언어', '000 총류'],
-      readers: [['c1n3', 'female-c', 980], ['c2s3', 'male-b', 2200]], pick: [21, 22, 30, 31, 34, 35, 36, 37] },
+      readers: [['tn1', 'female-c', 980], ['ts3', 'male-b', 2200]], pick: [21, 22, 30, 31, 34, 35, 36, 37] },
     { n: 5, name: '5층 · 전망 열람실', style: 'view', lounge: true,
       readers: [['lnS1', 'female-e', 1880], ['lnC2', 'male-d', 520], ['lnC4', 'female-b', 3050]], pick: [1, 5, 6, 9, 13, 16, 19, 26] },
   ];
@@ -182,22 +182,42 @@
     plantE: { k: 'pottedPlant', x: -1.4, z: -4.0, r: 0 }, plantF: { k: 'pottedPlant', x: 2.7, z: -4.0, r: 0 }, plantG: { k: 'pottedPlant', x: -5.4, z: -4.0, r: 0 },
     lampA: { k: 'lampRoundFloor', x: 0.4, z: 0.4, r: 0 },
   };
-  // 층마다 더하거나 빼는 가구(1층 가구가 바탕). null이면 뺀다
+  // 층마다 따로 짠 가구(큰 방 12x9m). 서가, 탁자, 진열장 같은 붙박이는 room3d.js의 PUB_LAYOUT이 그린다.
+  // 나무 의자는 열람 탁자 가장자리에서 0.35m(1층 탁자와 같은 거리라 앉은 자세와 책 높이가 맞는다)
+  const DESK_INFO = { k: 'desk', x: 4.3, z: 1.9, r: 1 }; // 안내 책상(층마다 같은 자리)
   const FLOOR_ITEMS = {
-    2: { plantA: null, // 앞 왼쪽 구석: 깔개 위에 마주 보는 안락의자 둘, 작은 탁자, 스탠드
-      nkRug: { k: 'rugRectangle', x: -4.05, z: 3.8, r: 0 }, nkA: { k: 'loungeChair', x: -5.2, z: 3.75, r: 1 }, nkB: { k: 'loungeChair', x: -2.9, z: 3.75, r: 3 },
-      nkT: { k: 'sideTable', x: -4.05, z: 4.1, r: 0 }, nkL: { k: 'lampRoundFloor', x: -1.95, z: 4.15, r: 0 } },
-    3: { plantA: null }, // 그 자리에 지구본
-    4: { plantA: null }, // 그 자리에 이젤
+    // 2층 문학: 소설 라운지. 둥근 깔개 둘레에 마주 보는 소파 둘과 안락의자 둘, 창마다 창가 긴 의자, 스탠드
+    2: {
+      desk: DESK_INFO,
+      rugL: { k: 'rugRound', x: -1.0, z: 0.4, r: 0 },
+      sofaA: { k: 'loungeSofa', x: -1.0, z: -1.15, r: 0 }, sofaB: { k: 'loungeSofa', x: -1.0, z: 1.95, r: 2 },
+      armL: { k: 'loungeChair', x: -3.15, z: 0.4, r: 1 }, armR: { k: 'loungeChair', x: 1.15, z: 0.4, r: 3 },
+      tableL: { k: 'tableCoffee', x: -1.0, z: 0.4, r: 0 },
+      lampA: { k: 'lampRoundFloor', x: -3.2, z: -1.0, r: 0 }, lampB: { k: 'lampRoundFloor', x: 1.2, z: 1.9, r: 0 },
+      sideA: { k: 'sideTable', x: -3.2, z: 1.65, r: 0 },
+      win1: { k: 'benchCushion', x: -5.55, z: -2.6, r: 1 }, win2: { k: 'benchCushion', x: -5.55, z: 0, r: 1 }, win3: { k: 'benchCushion', x: -5.55, z: 2.6, r: 1 },
+      plantA: { k: 'pottedPlant', x: -5.45, z: 4.05, r: 0 }, plantB: { k: 'pottedPlant', x: 5.45, z: -0.25, r: 0 },
+    },
+    // 3층 인문·역사: 옛 서고. 긴 참나무 탁자에 나무 의자 여덟, 왼쪽 창가 열람 칸 셋(창을 보고 앉는다)
+    3: {
+      desk: DESK_INFO,
+      ln1: { k: 'chair', x: -2.0, z: 0.1, r: 0 }, ln2: { k: 'chair', x: -0.7, z: 0.1, r: 0 }, ln3: { k: 'chair', x: 0.6, z: 0.1, r: 0 }, ln4: { k: 'chair', x: 1.9, z: 0.1, r: 0 },
+      ls1: { k: 'chair', x: -2.0, z: 1.7, r: 2 }, ls2: { k: 'chair', x: -0.7, z: 1.7, r: 2 }, ls3: { k: 'chair', x: 0.6, z: 1.7, r: 2 }, ls4: { k: 'chair', x: 1.9, z: 1.7, r: 2 },
+      kc1: { k: 'chair', x: -4.9, z: -2.6, r: 3 }, kc2: { k: 'chair', x: -4.9, z: 0, r: 3 }, kc3: { k: 'chair', x: -4.9, z: 2.6, r: 3 },
+      lampA: { k: 'lampRoundFloor', x: 2.9, z: 3.95, r: 0 },
+    },
+    // 4층 과학·예술: 갤러리와 실험실. 흰 열람 탁자 하나, 나머지는 작업 공간(조각, 이젤, 망원경은 room3d.js)
+    4: {
+      desk: DESK_INFO,
+      tn1: { k: 'chair', x: 0.6, z: 1.6, r: 0 }, tn2: { k: 'chair', x: 1.4, z: 1.6, r: 0 }, tn3: { k: 'chair', x: 2.2, z: 1.6, r: 0 },
+      ts1: { k: 'chair', x: 0.6, z: 3.2, r: 2 }, ts2: { k: 'chair', x: 1.4, z: 3.2, r: 2 }, ts3: { k: 'chair', x: 2.2, z: 3.2, r: 2 },
+      plantA: { k: 'pottedPlant', x: 5.45, z: -3.95, r: 0 }, plantB: { k: 'pottedPlant', x: -5.45, z: 4.05, r: 0 },
+    },
   };
   function libFloor(f) {
     const base = NEIGHBORS.find(n => n.id === 'n5');
     if (f.n === 1) return base;
-    let items = f.lounge ? LOUNGE_ITEMS : base.items;
-    if (FLOOR_ITEMS[f.n]) {
-      items = { ...items };
-      Object.entries(FLOOR_ITEMS[f.n]).forEach(([id, it]) => { if (it) items[id] = it; else delete items[id]; });
-    }
+    const items = f.lounge ? LOUNGE_ITEMS : FLOOR_ITEMS[f.n] || base.items;
     return { ...base, id: `n5-${f.n}`, items, pick: f.pick, reviews: {},
       readers: f.readers.map(([seat, avatar, sec], i) => ({ seat, avatar, sec, color: ['#3d6e8f', '#c46a4a', '#5b8a5a', '#8a5a8f'][i % 4], who: '이웃' })) };
   }

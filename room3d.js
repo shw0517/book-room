@@ -718,14 +718,39 @@ function start() {
   };
   const pubStyle = () => PUB_STYLE[(B.floor && B.floor.style) || 'base'] || PUB_STYLE.base;
   const pubKey = () => (B.floor && B.floor.style) || 'base';
-  // 열람 탁자 [x, z, 길이]. 3층은 긴 참나무 탁자 하나
-  const pubTables = () => (pubKey() === 'hist' ? [[-2.1, 1.75, 5.7]] : PUB.tables.map(([x, z]) => [x, z, PUB.tableW]));
-  // 층마다 더 놓은 것(걸을 때 비켜 간다): [이름, x, z, 반폭, 반깊이]
-  const PUB_EXTRA = {
-    hist: [['globe', -5.0, 3.85, 0.25, 0.25]],
-    sci: [['easel', -4.7, 3.75, 0.38, 0.32]],
-    view: [['bean0', 0.2, 3.55, 0.45, 0.45], ['bean1', 1.45, 3.95, 0.45, 0.45], ['bean2', 2.7, 3.45, 0.45, 0.45]],
+  // 층마다 따로 짠 붙박이(2026-12-02 다시 짬: 색만 다르던 것을 층 갈래에 맞는 배치로).
+  // walls: 벽 서가 [축, 벽 자리, 안쪽(+1/-1), 시작, 끝, 높이], stacks: 양면 서가 [축, 자리, 시작, 끝, 높이],
+  // tables: 열람 탁자 [x, z, 길이], carrels: 왼쪽 창가 열람 칸의 z, blocks: 걸을 때 비켜 갈 것 [이름, x, z, 반폭, 반깊이]
+  const PUB_LAYOUT = {
+    base: { stacks: PUB.stacks.map(sx => ['z', sx, PUB.stackZ[0], PUB.stackZ[1], PUB.stackH]), tables: PUB.tables.map(([x, z]) => [x, z, PUB.tableW]), blocks: [] },
+    lit: { // 2층 문학: 벽을 두른 서가와 가운데 소설 라운지, 새로 나온 소설 진열대
+      walls: [['x', -4.5, 1, -6, 3.2, 2.4], ['z', 6, -1, -4.5, -0.75, 2.4]], tables: [],
+      blocks: [['show', 2.1, 3.65, 0.85, 0.42]],
+    },
+    hist: { // 3층 인문·역사: 천장까지 닿는 벽 서가, 창가 열람 칸을 나누는 서가 둘, 긴 참나무 탁자, 유물 진열장, 목록 카드함, 흉상, 지구본
+      walls: [['x', -4.5, 1, -6, 3.2, 3.25]], stacks: [['x', -1.3, -6, -3.75, 2.3], ['x', 1.3, -6, -3.75, 2.3]],
+      tables: [[-0.2, 0.9, 5.0]], carrels: [-2.6, 0, 2.6],
+      blocks: [['vit0', -1.8, 3.6, 0.65, 0.35], ['vit1', 0.6, 3.6, 0.65, 0.35], ['cat', 5.72, -2.6, 0.3, 0.75], ['globe', -3.2, -3.6, 0.25, 0.25], ['bust', 2.55, -3.6, 0.25, 0.25]],
+    },
+    sci: { // 4층 과학·예술: 낮은 벽 서가 위 그림과 주기율표, 가운데 DNA 조각, 이젤 둘과 물감 탁자, 창가 망원경, 칠판, 행성 모형
+      walls: [['x', -4.5, 1, -6, 3.2, 1.2]], tables: [[1.4, 2.4, 2.4]],
+      blocks: [['dna', -0.9, 0.1, 0.5, 0.5], ['easel0', -4.7, -1.3, 0.38, 0.32], ['easel1', -4.7, 1.3, 0.38, 0.32], ['paint', -3.3, 3.2, 0.55, 0.3], ['scope', -5.0, -3.4, 0.35, 0.35]],
+    },
+    view: { tables: [], blocks: [['bean0', 0.2, 3.55, 0.45, 0.45], ['bean1', 1.45, 3.95, 0.45, 0.45], ['bean2', 2.7, 3.45, 0.45, 0.45]] },
   };
+  const pubLayout = () => PUB_LAYOUT[pubKey()] || PUB_LAYOUT.base;
+  const pubTables = () => pubLayout().tables || [];
+  const CARREL = { x0: -5.8, x1: -5.25, w: 1.0 }; // 창가 열람 칸 책상(의자 x -4.9에서 가장자리까지 0.35)
+  // 걸을 때 비켜 갈 네모들(서가, 탁자, 열람 칸 책상, 붙박이)
+  function pubRects(D) {
+    const L2 = pubLayout(), out = [], sd = LIB.shelfD;
+    (L2.walls || []).forEach(([ax, at, inn, a, b], i) => out.push(['wall' + i, ...(ax === 'x' ? [a, b, Math.min(at, at + inn * sd), Math.max(at, at + inn * sd)] : [Math.min(at, at + inn * sd), Math.max(at, at + inn * sd), a, b])]));
+    (L2.stacks || []).forEach(([ax, at, a, b], i) => out.push(['stack' + i, ...(ax === 'x' ? [a, b, at - sd - 0.04, at + sd + 0.04] : [at - sd - 0.04, at + sd + 0.04, a, b])]));
+    (L2.tables || []).forEach(([tx, tz, tw], i) => out.push(['table' + i, tx - tw / 2, tx + tw / 2, tz - PUB.tableD / 2, tz + PUB.tableD / 2]));
+    (L2.carrels || []).forEach((cz, i) => out.push(['carrel' + i, CARREL.x0, CARREL.x1, cz - CARREL.w / 2, cz + CARREL.w / 2]));
+    (L2.blocks || []).forEach(([id, x, z, hw, hd]) => out.push([id, x - hw, x + hw, z - hd, z + hd]));
+    return out;
+  }
   const viewMats = []; // 5층 창밖 풍경(낮밤에 따라 어두워진다)
   const pubMats = {
     shelf: new THREE.MeshStandardMaterial({ color: '#c9a77c', roughness: 0.7 }),
@@ -845,13 +870,8 @@ function start() {
       const [fx, fz] = PARK.fountain;
       return [r('park:fountain', fx - 1.05, fx + 1.05, fz - 1.05, fz + 1.05), ...PARK.trees.map(([x, z], i) => r('park:tree' + i, x - 0.25, x + 0.25, z - 0.25, z + 0.25))];
     }
-    if (B.theme === 'publib') { // 서가와 열람 탁자(5층은 없다), 엘리베이터, 층마다 더 놓은 것
-      const [za, zb] = PUB.stackZ;
-      const lift = r('pub:lift', PUB.lift - 0.65, PUB.lift + 0.65, -D / 2, -D / 2 + 0.12);
-      const extra = (PUB_EXTRA[pubKey()] || []).map(([id, x, z, hw, hd]) => r('pub:' + id, x - hw, x + hw, z - hd, z + hd));
-      if (B.floor && B.floor.lounge) return [lift, ...extra];
-      return [lift, ...PUB.stacks.map((sx, i) => r('pub:stack' + i, sx - 0.36, sx + 0.36, za - 0.05, zb + 0.05)),
-        ...pubTables().map(([tx, tz, tw], i) => r('pub:table' + i, tx - tw / 2, tx + tw / 2, tz - PUB.tableD / 2, tz + PUB.tableD / 2)), ...extra];
+    if (B.theme === 'publib') { // 엘리베이터와 그 층의 서가, 탁자, 열람 칸, 붙박이(PUB_LAYOUT)
+      return [r('pub:lift', PUB.lift - 0.65, PUB.lift + 0.65, -D / 2, -D / 2 + 0.12), ...pubRects(D).map(([id, x0, x1, z0, z1]) => r('pub:' + id, x0, x1, z0, z1))];
     }
     if (B.theme !== 'library') return [];
     const st = libStair(W, D);
@@ -1324,12 +1344,94 @@ function start() {
     g.fillStyle = '#6fae4f'; g.fillRect(0, H * 0.9, W, H * 0.1);
   }
 
+  // 이젤: 다리 셋, 받침, 그림판
+  function easel(x, z, ry, seed) {
+    const es = new THREE.Group();
+    es.position.set(x, 0, z);
+    es.rotation.y = ry;
+    const legA = box(0.04, 1.7, 0.04, pubMats.table, -0.28, 0.82, 0.05, false); legA.rotation.z = -0.12;
+    const legB = box(0.04, 1.7, 0.04, pubMats.table, 0.28, 0.82, 0.05, false); legB.rotation.z = 0.12;
+    const legC = box(0.04, 1.65, 0.04, pubMats.table, 0, 0.78, -0.3, false); legC.rotation.x = -0.35;
+    const art = canvasPlane(0.62, 0.78, 256, (g, cw, ch) => drawArt(g, cw, ch, seed));
+    art.position.set(0, 1.25, 0.1); art.rotation.x = -0.12;
+    es.add(legA, legB, legC, box(0.7, 0.04, 0.08, pubMats.table, 0, 0.84, 0.1, false), box(0.66, 0.82, 0.02, M.white, 0, 1.25, 0.09, false), art);
+    roomG.add(es);
+  }
+  // 벽이나 서가에 붙이는 작은 분류 표지
+  function plate(text, x, y, z, ry, w = 0.6) {
+    const lab = sign([[text, 800, INK]], w, 0.16);
+    lab.position.set(x, y, z);
+    lab.rotation.y = ry;
+    roomG.add(lab);
+  }
+  // 책 표지 한 장(코드로 그림: 바탕색, 띠, 제목, 지은이)
+  function coverArt(title, author, color) {
+    return canvasPlane(0.24, 0.34, 256, (g, W, H) => {
+      g.fillStyle = color; g.fillRect(0, 0, W, H);
+      g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(0, H * 0.62, W, H * 0.06);
+      g.fillStyle = '#fbfaf4'; g.textAlign = 'center';
+      g.font = `700 ${W * 0.13}px ${FONT_SERIF}`; wrapLines(g, title, W * 0.82, 2).forEach((ln, i) => g.fillText(ln, W / 2, H * 0.3 + i * W * 0.16));
+      g.font = `500 ${W * 0.08}px ${FONT}`; g.fillText(author, W / 2, H * 0.85);
+    });
+  }
+  // 원소 주기율표 앞쪽 36개(1~4주기). 과학 사실이라 누구나 쓴다
+  function drawElements(g, W, H) {
+    const els = 'H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr'.split(' ');
+    const pos = i => (i === 0 ? [0, 0] : i === 1 ? [0, 17] : i < 4 ? [1, i - 2] : i < 10 ? [1, i + 8] : i < 12 ? [2, i - 10] : i < 18 ? [2, i] : [3, i - 18]);
+    g.fillStyle = '#f7f5ef'; g.fillRect(0, 0, W, H);
+    g.fillStyle = INK; g.font = `800 ${H * 0.09}px ${FONT}`; g.textAlign = 'center'; g.fillText('원소 주기율표', W / 2, H * 0.12);
+    const cw = W / 19, ch = (H * 0.78) / 4.4, x0 = cw * 0.5, y0 = H * 0.2;
+    const col = c => (c === 0 ? '#e88a3a' : c === 1 ? '#f2c14e' : c >= 12 ? '#7ab0d8' : '#c9a0e8');
+    els.forEach((sym, i) => {
+      const [r, c] = pos(i), x = x0 + c * cw, y = y0 + r * ch;
+      g.fillStyle = i === 0 ? '#e05a4a' : i === 1 || i === 9 || i === 17 || i === 35 ? '#3a9a7a' : col(c);
+      g.fillRect(x + 2, y + 2, cw - 4, ch - 4);
+      g.fillStyle = INK; g.font = `700 ${ch * 0.42}px ${FONT}`; g.fillText(sym, x + cw / 2, y + ch * 0.62);
+      g.font = `500 ${ch * 0.2}px ${FONT}`; g.fillText(String(i + 1), x + cw / 2, y + ch * 0.25);
+    });
+  }
+  // 칠판: 짙은 초록에 분필 글씨와 도형
+  function drawChalk(g, W, H) {
+    g.fillStyle = '#2f4a3c'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#6b4f2a'; g.lineWidth = H * 0.05; g.strokeRect(0, 0, W, H);
+    g.fillStyle = 'rgba(240,240,230,0.9)'; g.strokeStyle = 'rgba(240,240,230,0.85)'; g.lineWidth = 3;
+    g.font = `600 ${H * 0.12}px ${FONT_SERIF}`; g.textAlign = 'left';
+    g.fillText('E = mc²', W * 0.06, H * 0.24); g.fillText('a² + b² = c²', W * 0.06, H * 0.46); g.fillText('F = ma', W * 0.06, H * 0.68);
+    g.beginPath(); g.arc(W * 0.62, H * 0.38, H * 0.2, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(W * 0.62, H * 0.38); g.lineTo(W * 0.62 + H * 0.2, H * 0.38); g.stroke();
+    g.beginPath(); g.moveTo(W * 0.8, H * 0.62); g.lineTo(W * 0.95, H * 0.62); g.lineTo(W * 0.8, H * 0.28); g.closePath(); g.stroke();
+    g.beginPath(); for (let i = 0; i <= 60; i++) { const x = W * 0.42 + i * W * 0.008, y = H * 0.84 + Math.sin(i / 6) * H * 0.07; if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke();
+  }
+  // 천장에 매단 행성 모형(천천히 돈다)
+  function orrery(x, y, z, H) {
+    const orb = new THREE.Group();
+    orb.position.set(x, y, z);
+    const sunMat = new THREE.MeshStandardMaterial({ color: '#f2c14e', emissive: '#f2a83e', emissiveIntensity: 0.6, roughness: 0.6 });
+    const sunB = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 14), sunMat);
+    sunB.userData.own = [sunMat];
+    orb.add(sunB);
+    const spin = [];
+    [[0.38, 0.04, '#b8b2a6'], [0.6, 0.06, '#e0a03c'], [0.85, 0.065, '#3a7ab8'], [1.1, 0.05, '#d9694f'], [1.42, 0.11, '#c9a57a', true]].forEach(([rad, size, col, ring], i) => {
+      const arm = new THREE.Group();
+      const pm2 = new THREE.MeshStandardMaterial({ color: col, roughness: 0.6 });
+      const pl = new THREE.Mesh(new THREE.SphereGeometry(size, 16, 12), pm2);
+      pl.userData.own = [pm2];
+      pl.position.x = rad;
+      arm.add(pl, box(rad, 0.008, 0.008, libMats.brass, rad / 2, 0, 0, false));
+      if (ring) { const rg = new THREE.Mesh(new THREE.TorusGeometry(size * 1.7, 0.012, 6, 32), libMats.brass); rg.position.x = rad; rg.rotation.x = 1.2; arm.add(rg); }
+      arm.rotation.y = i * 1.3;
+      orb.add(arm);
+      spin.push([arm, 0.5 / (1 + i)]);
+    });
+    roomG.add(orb, box(0.01, H - y, 0.01, libMats.brass, x, (H + y) / 2, z, false));
+    waterAnims.push(dt => spin.forEach(([a, sp]) => { a.rotation.y += dt * sp; }));
+  }
+
   function buildPublib(W, D, H) {
     const fl = B.floor || { n: 1 };
-    const sty = pubStyle(), key = pubKey();
+    const sty = pubStyle(), key = pubKey(), lay = pubLayout();
     const rnd = seeded(9105 + fl.n * 31);
     const o = { wood: [], trim: [], iron: [], stone: [], books: [], colors: [], titled: [] };
-    const [za, zb] = PUB.stackZ;
     const labels = fl.labels || PUB.labels;
     pubMats.shelf.color.set(sty.shelf);
     pubMats.end.color.set(sty.end);
@@ -1348,57 +1450,39 @@ function start() {
       btn.position.set(ex + 0.85, 1.22, ez + 0.07);
       [...parts, ind, btn].forEach(m => { m.userData = { ...m.userData, ...liftTag }; roomG.add(m); roomPicks.push(m); });
     }
-    const floorSign = (text, x, z) => { const sg = sign([[text, 800, INK]], 1.6, 0.26); sg.position.set(x, H - 0.55, z); roomG.add(sg); };
-    if (key === 'view') { // 5층 전망 열람실: 왼쪽 벽과 뒤 벽이 바닥부터 천장까지 유리, 그 밖에 마을 풍경
-      const glass = new THREE.MeshStandardMaterial({ color: '#d7ecf3', transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.2, depthWrite: false });
-      const lp = new THREE.Mesh(new THREE.PlaneGeometry(D, H), glass);
-      lp.position.set(-W / 2, H / 2, 0); lp.rotation.y = Math.PI / 2; lp.userData.noRay = true;
-      const bw = W / 2 + 3.3, bp = new THREE.Mesh(new THREE.PlaneGeometry(bw, H), glass);
-      bp.position.set(-W / 2 + bw / 2, H / 2, -D / 2); bp.userData.noRay = true;
-      roomG.add(lp, bp);
-      const mul = [];
-      for (let z = -D / 2; z <= D / 2 + 0.01; z += D / 6) mul.push([-W / 2 + 0.03, H / 2, z, 0.06, H, 0.06]);
-      for (let x = -W / 2; x <= 3.31; x += bw / 6) mul.push([x, H / 2, -D / 2 + 0.03, 0.06, H, 0.06]);
-      mul.push([-W / 2 + 0.03, 1.0, 0, 0.05, 0.05, D], [-W / 2 + bw / 2, 1.0, -D / 2 + 0.03, bw, 0.05, 0.05]); // 가로 난간
-      roomG.add(instBoxes(mul, M.white));
-      [[-W / 2 - 6, 0, Math.PI / 2, D + 26], [-W / 2 + bw / 2 - 2, -D / 2 - 6, 0, bw + 24]].forEach(([x, z, ry, w], i) => {
-        const v = canvasPlane(w, 12, 1024, (g, cw, ch) => drawView(g, cw, ch, 31 + i * 17), { basic: true });
-        v.position.set(x, 3.0, z); v.rotation.y = ry; v.userData.noRay = true;
-        viewMats.push(v.material);
-        roomG.add(v);
-      });
-      floorSign(fl.name, -0.5, -D / 2 + 0.3);
-      // 빈백 셋(앉는 자리는 아니고 놓아 둔 것)
-      const beanCols = ['#e0a03c', '#3a8a8a', '#d9694f'];
-      PUB_EXTRA.view.forEach(([, x, z], i) => {
-        const mat = new THREE.MeshStandardMaterial({ color: beanCols[i], roughness: 0.95 });
-        const bag = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16), mat);
-        bag.scale.set(1, 0.55, 1); bag.position.set(x, 0.24, z); bag.castShadow = true; bag.receiveShadow = true;
-        const dent = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 12), mat);
-        dent.scale.set(1, 0.45, 1); dent.position.set(x + 0.08, 0.36, z - 0.12); dent.rotation.z = -0.3;
-        bag.userData.own = [mat];
-        roomG.add(bag, dent);
-      });
-    } else
-    PUB.stacks.forEach((sx, i) => {
-      shelfRun(o, 'z', sx, -1, za, zb, 0.06, PUB.stackH, rnd, sty.books);
-      shelfRun(o, 'z', sx, 1, za, zb, 0.06, PUB.stackH, rnd, sty.books);
-      o.trim.push([sx, PUB.stackH / 2 + 0.05, zb + 0.03, 0.72, PUB.stackH + 0.1, 0.05], [sx, PUB.stackH / 2 + 0.05, za - 0.03, 0.72, PUB.stackH + 0.1, 0.05]);
-      const lab = sign([[labels[i], 800, INK]], 0.6, 0.16);
-      lab.position.set(sx, 1.72, zb + 0.06);
-      roomG.add(lab);
+    // 서가: 벽 서가와 양면 서가(분류 표지는 서가 위)
+    (lay.walls || []).forEach(([ax, at, inn, a, b, h]) => shelfRun(o, ax, at, inn, a, b, 0.06, h, rnd, sty.books));
+    (lay.stacks || []).forEach(([ax, at, a, b, h], i) => {
+      shelfRun(o, ax, at, -1, a, b, 0.06, h, rnd, sty.books);
+      shelfRun(o, ax, at, 1, a, b, 0.06, h, rnd, sty.books);
+      const lab = labels[i % labels.length];
+      if (ax === 'z') { // 1층처럼 뒤 벽에서 앞으로 난 서가: 앞 끝에 끝판과 표지
+        o.trim.push([at, h / 2 + 0.05, b + 0.03, 0.72, h + 0.1, 0.05], [at, h / 2 + 0.05, a - 0.03, 0.72, h + 0.1, 0.05]);
+        plate(lab, at, Math.min(1.72, h - 0.28), b + 0.06, 0);
+      } else { // 왼쪽 벽에서 방 안으로 난 서가: 안쪽 끝에 끝판과 표지
+        o.trim.push([b + 0.03, h / 2 + 0.05, at, 0.05, h + 0.1, 0.72]);
+        plate(lab, b + 0.06, Math.min(1.72, h - 0.28), at, Math.PI / 2);
+      }
     });
-    // 열람 탁자와 스탠드(3층은 긴 참나무 탁자에 놋쇠 스탠드)
+    if (lay.walls && !lay.stacks) { // 벽 서가뿐인 층: 표지를 뒤 벽 서가 위 테두리에 나란히
+      const [, at, , a, b, h] = lay.walls[0];
+      labels.forEach((t, i) => plate(t, a + (b - a) * (i + 0.5) / labels.length, h - 0.2, at + LIB.shelfD + 0.02, 0, 0.55));
+    }
+    // 열람 탁자와 스탠드(3층은 긴 참나무 탁자에 놋쇠 스탠드, 4층은 흰 탁자)
     const { tableD: td, tableH: th } = PUB;
-    (fl.lounge ? [] : pubTables()).forEach(([tx, tz, tw]) => {
+    pubTables().forEach(([tx, tz, tw]) => {
       roomG.add(box(tw, 0.05, td, pubMats.table, tx, th - 0.025, tz));
-      const legs = key === 'hist' ? [-1, -1 / 3, 1 / 3, 1] : [-1, 1];
+      const legs = tw > 3 ? [-1, -1 / 3, 1 / 3, 1] : [-1, 1];
       legs.forEach(sx => [-1, 1].forEach(sz => roomG.add(box(0.06, th - 0.05, 0.06, key === 'hist' ? pubMats.table : pubMats.leg, tx + sx * (tw / 2 - 0.08), (th - 0.05) / 2, tz + sz * (td / 2 - 0.08)))));
-      const lamps = key === 'hist' ? [-2.1, -0.7, 0.7, 2.1] : [-0.6, 0.6];
-      lamps.forEach(dx => {
-        roomG.add(box(0.14, 0.02, 0.1, libMats.brass, tx + dx, th + 0.01, tz, false), box(0.02, 0.3, 0.02, libMats.brass, tx + dx, th + 0.16, tz, false),
-          box(0.32, 0.06, 0.13, pubMats.shade, tx + dx, th + 0.33, tz, false));
-      });
+      const lamps = tw > 3 ? [-1.95, -0.65, 0.65, 1.95] : [-0.6, 0.6];
+      lamps.forEach(dx => roomG.add(box(0.14, 0.02, 0.1, libMats.brass, tx + dx, th + 0.01, tz, false), box(0.02, 0.3, 0.02, libMats.brass, tx + dx, th + 0.16, tz, false),
+        box(0.32, 0.06, 0.13, pubMats.shade, tx + dx, th + 0.33, tz, false)));
+    });
+    // 창가 열람 칸: 창 앞 책상과 작은 스탠드(의자는 app.js의 kc1~3)
+    (lay.carrels || []).forEach(cz => {
+      const cx = (CARREL.x0 + CARREL.x1) / 2, cw = CARREL.x1 - CARREL.x0;
+      roomG.add(box(cw, 0.05, CARREL.w, pubMats.table, cx, th - 0.025, cz), box(cw, th - 0.05, 0.05, pubMats.table, cx, (th - 0.05) / 2, cz - CARREL.w / 2 + 0.03), box(cw, th - 0.05, 0.05, pubMats.table, cx, (th - 0.05) / 2, cz + CARREL.w / 2 - 0.03),
+        box(0.12, 0.02, 0.1, libMats.brass, cx - 0.12, th + 0.01, cz + 0.32, false), box(0.02, 0.28, 0.02, libMats.brass, cx - 0.12, th + 0.15, cz + 0.32, false), box(0.26, 0.06, 0.12, pubMats.shade, cx - 0.06, th + 0.31, cz + 0.32, false));
     });
     // 천장 조명판(3인칭에서는 천장처럼 걷어 낸다)
     const panels = [];
@@ -1415,72 +1499,188 @@ function start() {
       roomG.add(pane, box(0.05, f, ww + f * 2, M.white, wx + 0.02, wy + wh / 2 + f / 2, wz, false), box(0.1, f, ww + f * 2 + 0.06, M.white, wx + 0.04, wy - wh / 2 - f / 2, wz, false),
         box(0.05, wh, f, M.white, wx + 0.02, wy, wz - ww / 2 - f / 2, false), box(0.05, wh, f, M.white, wx + 0.02, wy, wz + ww / 2 + f / 2, false), box(0.035, wh, 0.035, M.white, wx + 0.015, wy, wz, false));
     });
-    // 층마다 다른 것
-    const backY = (PUB.stackH + H) / 2 + 0.05; // 서가 위 뒤 벽 가운데 높이
-    if (key === 'lit') { // 2층 문학: 뒤 벽의 문장(1910년 글이라 누구나 쓸 수 있다)
+    const blk = id => (lay.blocks || []).find(b => b[0] === id);
+
+    if (key === 'lit') { // 2층 문학: 벽 문장, 라운지 위 매단 등 셋, 새로 나온 소설 진열대
       const q = canvasPlane(5.6, 0.62, 1400, (g, cw, ch) => {
         g.clearRect(0, 0, cw, ch);
         g.fillStyle = '#5a2e1c'; g.textAlign = 'center'; g.textBaseline = 'middle';
         g.font = `700 ${ch * 0.36}px ${FONT_SERIF}`; g.fillText('하루라도 책을 읽지 않으면 입안에 가시가 돋는다', cw / 2, ch * 0.38);
         g.font = `500 ${ch * 0.2}px ${FONT_SERIF}`; g.fillText('— 안중근', cw / 2, ch * 0.82);
       }, { clear: true });
-      q.position.set(-1.6, backY, -D / 2 + 0.01);
+      q.position.set(-1.4, 2.92, -D / 2 + 0.01); // 1910년 글이라 누구나 쓸 수 있다
       roomG.add(q);
+      [[-2.2, 0.4], [-1.0, 0.4], [0.2, 0.4]].forEach(([px, pz]) => {
+        const shade = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.2, 24, 1, true), M.shade);
+        shade.position.set(px, 2.55, pz);
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), M.bulb);
+        bulb.position.set(px, 2.49, pz);
+        roomG.add(box(0.01, H - 2.64, 0.01, M.metal, px, (H + 2.64) / 2, pz, false), shade, bulb);
+      });
+      const [, sx, sz, shw, shd] = blk('show');
+      roomG.add(box(shw * 2, 0.05, shd * 2, pubMats.table, sx, 0.8, sz), box(shw * 2 - 0.1, 0.75, shd * 2 - 0.1, pubMats.end, sx, 0.4, sz));
+      const sg = sign([['새로 나온 소설', 800, INK]], 0.9, 0.17);
+      sg.position.set(sx, 0.62, sz + shd + 0.003);
+      roomG.add(sg);
+      [['소나기', '황순원', '#2f5fa8'], ['메밀꽃 필 무렵', '이효석', '#cf4530'], ['진달래꽃', '김소월', '#c94f7c'], ['운수 좋은 날', '현진건', '#5a606b'], ['날개', '이상', '#e0a01e'], ['봄봄', '김유정', '#2f7d5b']].forEach(([t, a, c], i) => {
+        const cv = coverArt(t, a, c);
+        const u = -shw + 0.2 + i * ((shw * 2 - 0.4) / 5);
+        cv.position.set(sx + u, 0.98, sz + (i % 2 ? -0.08 : 0.08));
+        cv.rotation.x = -0.25;
+        roomG.add(cv, box(0.2, 0.02, 0.12, libMats.brass, sx + u, 0.835, sz + (i % 2 ? -0.08 : 0.08) - 0.05, false));
+      });
     }
-    if (key === 'hist') { // 3층 인문·역사: 뒤 벽의 옛 지도, 앞 왼쪽 구석의 지구본
-      const map = canvasPlane(3.4, 1.05, 1024, drawMap);
-      map.position.set(-1.4, backY, -D / 2 + 0.012);
-      roomG.add(map, box(3.5, 0.05, 0.04, libMats.trim, -1.4, backY + 0.55, -D / 2 + 0.02, false), box(3.5, 0.05, 0.04, libMats.trim, -1.4, backY - 0.55, -D / 2 + 0.02, false));
-      const [, gx, gz] = PUB_EXTRA.hist[0];
+    if (key === 'hist') { // 3층 인문·역사: 벽 서가 사다리, 유물 진열장 둘, 목록 카드함과 그 위 옛 지도, 흉상, 지구본
+      const lad = new THREE.Group();
+      lad.position.set(-2.2, 0, -D / 2 + LIB.shelfD + 0.4);
+      lad.rotation.x = -0.15;
+      [-0.22, 0.22].forEach(lx => lad.add(box(0.045, 3.1, 0.045, libMats.trim, lx, 1.55, 0, false)));
+      for (let y = 0.3; y < 3.0; y += 0.3) lad.add(box(0.44, 0.03, 0.035, libMats.brass, 0, y, 0, false));
+      roomG.add(lad);
+      const glass = new THREE.MeshStandardMaterial({ color: '#dfeef2', transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false });
+      ['vit0', 'vit1'].forEach((id, i) => {
+        const [, vx, vz, hw, hd] = blk(id);
+        const gb = new THREE.Mesh(new THREE.BoxGeometry(hw * 2, 0.42, hd * 2), glass);
+        gb.position.set(vx, 1.0, vz); gb.userData.noRay = true;
+        roomG.add(box(hw * 2, 0.78, hd * 2, pubMats.table, vx, 0.39, vz), gb, box(hw * 2 + 0.02, 0.03, hd * 2 + 0.02, libMats.brass, vx, 1.22, vz, false));
+        if (i === 0) { // 펼친 옛 책과 두루마리
+          const pL = box(0.3, 0.02, 0.4, M.page, vx - 0.16, 0.81, vz, false); pL.rotation.z = 0.12;
+          const pR = box(0.3, 0.02, 0.4, M.page, vx + 0.16, 0.81, vz, false); pR.rotation.z = -0.12;
+          const scroll = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 12), M.page);
+          scroll.rotation.z = Math.PI / 2; scroll.position.set(vx + 0.05, 0.82, vz + 0.22);
+          roomG.add(pL, pR, scroll);
+        } else { // 나침반과 옛 동전
+          const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.03, 24), libMats.brass);
+          disc.position.set(vx - 0.2, 0.8, vz);
+          const face = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.032, 24), M.page);
+          face.position.set(vx - 0.2, 0.802, vz);
+          roomG.add(disc, face, box(0.015, 0.035, 0.15, M.ribbon, vx - 0.2, 0.81, vz, false));
+          [0, 1, 2].forEach(k => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.01, 16), libMats.brass); c.position.set(vx + 0.1 + k * 0.1, 0.785, vz + (k % 2 ? 0.08 : -0.06)); roomG.add(c); });
+        }
+      });
+      { // 목록 카드함(서랍 여럿, 놋쇠 손잡이)
+        const [, cx, cz, hw, hd] = blk('cat');
+        const dr = [];
+        roomG.add(box(hw * 2, 1.3, hd * 2, pubMats.table, cx, 0.65, cz));
+        for (let r2 = 0; r2 < 6; r2++) for (let c = 0; c < 4; c++) {
+          const y = 0.18 + r2 * 0.19, z = cz - hd + 0.2 + c * ((hd * 2 - 0.4) / 3);
+          dr.push([cx - hw - 0.005, y, z, 0.02, 0.15, 0.3]);
+          roomG.add(box(0.03, 0.025, 0.07, libMats.brass, cx - hw - 0.02, y - 0.03, z, false));
+        }
+        roomG.add(instBoxes(dr, libMats.shelf));
+        plate('목록 카드', cx - hw - 0.02, 1.4, cz, -Math.PI / 2, 0.6);
+        const map = canvasPlane(2.2, 1.1, 1024, drawMap);
+        map.position.set(W / 2 - 0.012, 2.35, cz); map.rotation.y = -Math.PI / 2;
+        roomG.add(map);
+      }
+      { // 흉상(받침 위 머리와 어깨)
+        const [, bx, bz] = blk('bust');
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 14), BIG.stone);
+        head.position.set(bx, 1.42, bz); head.scale.set(0.9, 1.1, 0.95);
+        roomG.add(box(0.4, 1.0, 0.4, BIG.stoneDark, bx, 0.5, bz), box(0.34, 0.2, 0.2, BIG.stone, bx, 1.12, bz), box(0.1, 0.1, 0.1, BIG.stone, bx, 1.25, bz), head);
+      }
+      const [, gx, gz] = blk('globe');
       globe(gx, gz);
     }
-    if (key === 'sci') { // 4층 과학·예술: 액자 그림, 천장에 매단 행성 모형, 이젤
-      [[-4.6, 1.1, 0.8], [-2.75, 0.8, 0.8], [-0.9, 1.2, 0.8], [1.0, 0.8, 0.8]].forEach(([x, w, h], i) => framed(x, backY, -D / 2 + 0.03, w, h, 11 + i * 7));
+    if (key === 'sci') { // 4층 과학·예술: 그림 액자와 주기율표, DNA 조각, 이젤 둘과 물감 탁자, 창가 망원경, 칠판, 행성 모형
+      const backY = 2.2;
+      [[-4.9, 1.0, 0.75], [-3.6, 0.8, 0.9], [1.5, 0.9, 0.75], [2.7, 0.7, 0.9]].forEach(([x, w, h], i) => framed(x, backY, -D / 2 + 0.03, w, h, 11 + i * 7));
+      const pt = canvasPlane(2.6, 1.35, 1024, drawElements);
+      pt.position.set(-1.0, backY, -D / 2 + 0.012);
+      roomG.add(pt);
       [-1.3, 1.3].forEach((z, i) => framed(-W / 2 + 0.03, 1.65, z, 0.8, 1.0, 41 + i * 5, true));
-      const orb = new THREE.Group();
-      orb.position.set(-2.1, 2.62, 1.75);
-      const sunMat = new THREE.MeshStandardMaterial({ color: '#f2c14e', emissive: '#f2a83e', emissiveIntensity: 0.6, roughness: 0.6 });
-      const sunB = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 14), sunMat);
-      sunB.userData.own = [sunMat];
-      orb.add(sunB);
-      const spin = [];
-      [[0.38, 0.04, '#b8b2a6'], [0.6, 0.06, '#e0a03c'], [0.85, 0.065, '#3a7ab8'], [1.1, 0.05, '#d9694f'], [1.42, 0.11, '#c9a57a', true]].forEach(([rad, size, col, ring], i) => {
-        const arm = new THREE.Group();
-        const pm2 = new THREE.MeshStandardMaterial({ color: col, roughness: 0.6 });
-        const pl = new THREE.Mesh(new THREE.SphereGeometry(size, 16, 12), pm2);
-        pl.userData.own = [pm2];
-        pl.position.x = rad;
-        arm.add(pl, box(rad, 0.008, 0.008, libMats.brass, rad / 2, 0, 0, false));
-        if (ring) { const rg = new THREE.Mesh(new THREE.TorusGeometry(size * 1.7, 0.012, 6, 32), libMats.brass); rg.position.x = rad; rg.rotation.x = 1.2; arm.add(rg); }
-        arm.rotation.y = i * 1.3;
-        orb.add(arm);
-        spin.push([arm, 0.5 / (1 + i)]);
-      });
-      roomG.add(orb, box(0.01, H - 2.62, 0.01, libMats.brass, -2.1, (H + 2.62) / 2, 1.75, false));
-      waterAnims.push(dt => spin.forEach(([a, sp]) => { a.rotation.y += dt * sp; }));
-      // 이젤: 다리 셋, 받침, 그림판
-      const [, ex, ez] = PUB_EXTRA.sci[0];
-      const es = new THREE.Group();
-      es.position.set(ex, 0, ez);
-      es.rotation.y = 0.5;
-      const legA = box(0.04, 1.7, 0.04, pubMats.table, -0.28, 0.82, 0.05, false); legA.rotation.z = -0.12;
-      const legB = box(0.04, 1.7, 0.04, pubMats.table, 0.28, 0.82, 0.05, false); legB.rotation.z = 0.12;
-      const legC = box(0.04, 1.65, 0.04, pubMats.table, 0, 0.78, -0.3, false); legC.rotation.x = -0.35;
-      const art = canvasPlane(0.62, 0.78, 256, (g, cw, ch) => drawArt(g, cw, ch, 29));
-      art.position.set(0, 1.25, 0.1); art.rotation.x = -0.12;
-      es.add(legA, legB, legC, box(0.7, 0.04, 0.08, pubMats.table, 0, 0.84, 0.1, false), box(0.66, 0.82, 0.02, M.white, 0, 1.25, 0.09, false), art);
-      roomG.add(es);
+      const ch = canvasPlane(2.6, 1.2, 1024, drawChalk);
+      ch.position.set(W / 2 - 0.012, 1.55, -2.5); ch.rotation.y = -Math.PI / 2;
+      roomG.add(ch, box(0.06, 0.04, 2.6, libMats.trim, W / 2 - 0.04, 0.93, -2.5, false));
+      { // DNA 두 줄 나선(천천히 돈다)
+        const [, dx, dz] = blk('dna');
+        const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 0.5, 32), M.white);
+        ped.position.set(dx, 0.25, dz); ped.castShadow = true;
+        roomG.add(ped);
+        const helix = new THREE.Group();
+        helix.position.set(dx, 0, dz);
+        const n = 24, ballG = new THREE.SphereGeometry(0.055, 12, 8), cols = ['#3a7ab8', '#e05a4a'];
+        const balls = new THREE.InstancedMesh(ballG, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 }), n * 2);
+        const rungs = [];
+        const mt = new THREE.Matrix4(), cl = new THREE.Color();
+        for (let i = 0; i < n; i++) {
+          const y = 0.62 + i * 0.085, a = i * 0.42, R = 0.3;
+          [0, 1].forEach(s2 => {
+            const ang = a + s2 * Math.PI;
+            mt.makeTranslation(Math.cos(ang) * R, y, Math.sin(ang) * R);
+            balls.setMatrixAt(i * 2 + s2, mt);
+            balls.setColorAt(i * 2 + s2, cl.set(cols[s2]));
+          });
+          if (i % 2 === 0) { const rg = box(R * 2, 0.022, 0.022, M.cream, 0, y, 0, false); rg.rotation.y = -a; helix.add(rg); rungs.push(rg); }
+        }
+        balls.userData.own = [balls.material];
+        helix.add(balls);
+        roomG.add(helix);
+        waterAnims.push(dt => { helix.rotation.y += dt * 0.35; });
+      }
+      ['easel0', 'easel1'].forEach((id, i) => { const [, ex, ez] = blk(id); easel(ex, ez, Math.PI / 2 + (i ? -0.3 : 0.3), 29 + i * 6); });
+      { // 물감 탁자: 물감 통과 붓
+        const [, px, pz, hw, hd] = blk('paint');
+        roomG.add(box(hw * 2, 0.04, hd * 2, pubMats.table, px, 0.74, pz));
+        [-1, 1].forEach(sx => [-1, 1].forEach(sz => roomG.add(box(0.04, 0.72, 0.04, pubMats.leg, px + sx * (hw - 0.05), 0.36, pz + sz * (hd - 0.05)))));
+        ['#e05a4a', '#f2c14e', '#3a7ab8', '#3a9a7a', '#c94f7c'].forEach((c, i) => {
+          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.08, 14), new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }));
+          pot.userData.own = [pot.material];
+          pot.position.set(px - hw + 0.15 + i * 0.18, 0.8, pz - 0.06);
+          roomG.add(pot);
+        });
+        roomG.add(box(0.012, 0.012, 0.3, libMats.trim, px + 0.2, 0.765, pz + 0.12, false), box(0.012, 0.012, 0.3, libMats.trim, px + 0.3, 0.765, pz + 0.1, false));
+      }
+      { // 창가 망원경: 다리 셋과 창 쪽으로 든 통
+        const [, sx, sz] = blk('scope');
+        const g = new THREE.Group();
+        g.position.set(sx, 0, sz);
+        [0, 2.1, 4.2].forEach(a => { const leg = box(0.03, 1.15, 0.03, M.metal, Math.cos(a) * 0.2, 0.56, Math.sin(a) * 0.2, false); leg.rotation.set(Math.sin(a) * 0.17, 0, -Math.cos(a) * 0.17); g.add(leg); });
+        const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.95, 16), M.white);
+        tube.position.set(-0.15, 1.25, 0.1); tube.rotation.z = Math.PI / 2 - 0.45; tube.rotation.y = -0.35;
+        g.add(tube);
+        roomG.add(g);
+      }
+      orrery(1.4, 2.62, 2.4, H);
     }
-    // 매단 표지판: 열람실, 자료실, 대출·반납
+    if (key === 'view') { // 5층 전망 열람실: 왼쪽 벽과 뒤 벽이 바닥부터 천장까지 유리, 그 밖에 마을 풍경
+      const glassM = new THREE.MeshStandardMaterial({ color: '#d7ecf3', transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.2, depthWrite: false });
+      const lp = new THREE.Mesh(new THREE.PlaneGeometry(D, H), glassM);
+      lp.position.set(-W / 2, H / 2, 0); lp.rotation.y = Math.PI / 2; lp.userData.noRay = true;
+      const bw = W / 2 + 3.3, bp = new THREE.Mesh(new THREE.PlaneGeometry(bw, H), glassM);
+      bp.position.set(-W / 2 + bw / 2, H / 2, -D / 2); bp.userData.noRay = true;
+      roomG.add(lp, bp);
+      const mul = [];
+      for (let z = -D / 2; z <= D / 2 + 0.01; z += D / 6) mul.push([-W / 2 + 0.03, H / 2, z, 0.06, H, 0.06]);
+      for (let x = -W / 2; x <= 3.31; x += bw / 6) mul.push([x, H / 2, -D / 2 + 0.03, 0.06, H, 0.06]);
+      mul.push([-W / 2 + 0.03, 1.0, 0, 0.05, 0.05, D], [-W / 2 + bw / 2, 1.0, -D / 2 + 0.03, bw, 0.05, 0.05]); // 가로 난간
+      roomG.add(instBoxes(mul, M.white));
+      [[-W / 2 - 6, 0, Math.PI / 2, D + 26], [-W / 2 + bw / 2 - 2, -D / 2 - 6, 0, bw + 24]].forEach(([x, z, ry, w], i) => {
+        const v = canvasPlane(w, 12, 1024, (g, cw, ch2) => drawView(g, cw, ch2, 31 + i * 17), { basic: true });
+        v.position.set(x, 3.0, z); v.rotation.y = ry; v.userData.noRay = true;
+        viewMats.push(v.material);
+        roomG.add(v);
+      });
+      const fs = sign([[fl.name, 800, INK]], 1.6, 0.26); fs.position.set(-0.5, H - 0.55, -D / 2 + 0.3); roomG.add(fs);
+      const beanCols = ['#e0a03c', '#3a8a8a', '#d9694f']; // 빈백 셋(앉는 자리는 아니고 놓아 둔 것)
+      lay.blocks.forEach(([, x, z], i) => {
+        const mat = new THREE.MeshStandardMaterial({ color: beanCols[i], roughness: 0.95 });
+        const bag = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16), mat);
+        bag.scale.set(1, 0.55, 1); bag.position.set(x, 0.24, z); bag.castShadow = true; bag.receiveShadow = true;
+        const dent = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 12), mat);
+        dent.scale.set(1, 0.45, 1); dent.position.set(x + 0.08, 0.36, z - 0.12); dent.rotation.z = -0.3;
+        bag.userData.own = [mat];
+        roomG.add(bag, dent);
+      });
+    }
+    // 매단 표지판: 1층은 열람실·자료실, 위층은 층 이름 하나(입구 쪽)
     const hang = (text, x, y, z, w) => {
       const sg = sign([[text, 800, INK]], w, 0.24);
       sg.position.set(x, y, z);
       roomG.add(sg, box(0.012, H - y - 0.12, 0.012, pubMats.leg, x - w / 2 + 0.1, (H + y + 0.12) / 2, z, false), box(0.012, H - y - 0.12, 0.012, pubMats.leg, x + w / 2 - 0.1, (H + y + 0.12) / 2, z, false));
     };
-    if (!fl.lounge) {
-      hang('열람실', key === 'sci' ? -3.6 : -2.1, 2.55, 0.9, 1.0);
-      hang(fl.n === 1 ? '자료실' : fl.name, -1.1, 2.7, -0.75, fl.n === 1 ? 1.0 : 1.8);
-    }
+    if (fl.n === 1) { hang('열람실', -2.1, 2.55, 0.9, 1.0); hang('자료실', -1.1, 2.7, -0.75, 1.0); }
+    else if (!fl.lounge) hang(fl.name, 3.0, 2.75, -1.9, 1.8);
     const dk = L.items.desk;
     if (dk) hang(fl.n === 1 ? '대출 · 반납' : '안내', dk.x, 2.5, dk.z, fl.n === 1 ? 1.3 : 0.8);
     [[o.wood, pubMats.shelf], [o.trim, pubMats.end], [o.books, libMats.book, o.colors]].forEach(([list, mat, cols]) => {
