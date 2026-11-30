@@ -731,7 +731,102 @@ function start() {
     panel: new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#fff6e0', emissiveIntensity: 0.9, roughness: 1 }),
   };
   const libFire = new THREE.Vector3();
+  const DECK_TOP = LIB.deckY + 0.08; // 2층 바닥판 윗면(두께 0.16 판의 가운데가 deckY)
   const libStair = (W, D) => ({ x0: W / 2 - LIB.shelfD - 0.78, x1: W / 2 - LIB.shelfD - 0.02, zTop: -D / 2 + LIB.deckD, n: 14, run: 3.05 });
+  // 끝판왕 서재 2층에서 걸을 수 있는 곳: 뒤 벽 따라 한 줄, 왼쪽 벽 따라 한 줄(벽 책장과 난간 사이), 계단 입구
+  function libDeck() {
+    const W = L.W, D = L.D, sd = LIB.shelfD, dd = LIB.deckD, m = 0.15, S = libStair(W, D);
+    return { S, sx: (S.x0 + S.x1) / 2, foot: S.zTop + S.run,
+      back: [-W / 2 + sd + m, W / 2 - sd - m, -D / 2 + sd + m, -D / 2 + dd - 0.17],
+      left: [-W / 2 + sd + m, -W / 2 + dd - 0.17, -D / 2 + sd + m, D / 2 - 0.3],
+      mouth: [S.x0 + 0.17, S.x1 - 0.17] };
+  }
+  const inR = (r, x, z) => x >= r[0] && x <= r[1] && z >= r[2] && z <= r[3];
+  const onDeck = (dk, x, z) => inR(dk.back, x, z) || inR(dk.left, x, z) || (x >= dk.mouth[0] && x <= dk.mouth[1] && z >= dk.back[2] && z <= dk.S.zTop + 0.02);
+  // 2층 안에서 갈 길: 뒤 줄과 왼쪽 줄을 오갈 때는 모퉁이를 거친다
+  function deckRoute(dk, x, z) {
+    const cx = (dk.left[0] + dk.left[1]) / 2, cz = (dk.back[2] + dk.back[3]) / 2;
+    const inLeft = (px, pz) => px <= dk.left[1] + 0.05 && pz > dk.back[3];
+    return inLeft(me.x, me.z) !== inLeft(x, z) ? [{ x: cx, z: cz, raw: true }, { x, z, raw: true }] : [{ x, z, raw: true }];
+  }
+  // 계단으로 오르내리는 길
+  // raw: 계단과 2층 위의 점이라 길찾기 없이 곧장 간다
+  const upRoute = dk => [{ x: dk.sx, z: dk.foot + 0.35 }, { x: dk.sx, z: dk.S.zTop - 0.25, raw: true }];
+  const downRoute = dk => [{ x: dk.sx, z: dk.S.zTop - 0.2, raw: true }, { x: dk.sx, z: dk.foot + 0.45, raw: true }];
+  // 방 안에서 가구를 돌아가는 길(0.2m 칸 A*). 곧장 갈 수 있으면 곧장 간다. 1층 바닥에서만 쓴다
+  function findPath(x0, z0, x1, z1) {
+    const [bx0, bx1, bz0, bz1] = bounds(), S = 0.2;
+    const rects = L.obstacles.map(o => o.rect);
+    const blockedAt = (x, z) => rects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
+    const clearLine = (ax, az, bx, bz) => {
+      const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.08);
+      for (let i = 1; i <= n; i++) { const t = i / n; if (blockedAt(ax + (bx - ax) * t, az + (bz - az) * t)) return false; }
+      return true;
+    };
+    if (clearLine(x0, z0, x1, z1)) return [{ x: x1, z: z1 }];
+    const nx = Math.floor((bx1 - bx0) / S) + 1, nz = Math.floor((bz1 - bz0) / S) + 1, N = nx * nz;
+    const ix = x => clamp(0, Math.round((x - bx0) / S), nx - 1), iz = z => clamp(0, Math.round((z - bz0) / S), nz - 1);
+    const block = new Uint8Array(N);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) block[j * nx + i] = blockedAt(bx0 + i * S, bz0 + j * S) ? 1 : 0;
+    const start = iz(z0) * nx + ix(x0);
+    let goal = iz(z1) * nx + ix(x1);
+    block[start] = 0;
+    if (block[goal]) { // 가구 위를 눌렀으면 그 가구 바로 옆 빈 데까지
+      let best = -1, bd = Infinity;
+      for (let k = 0; k < N; k++) if (!block[k]) { const d = Math.hypot(bx0 + (k % nx) * S - x1, bz0 + Math.floor(k / nx) * S - z1); if (d < bd) { bd = d; best = k; } }
+      if (best < 0) return [{ x: x1, z: z1 }];
+      goal = best; x1 = bx0 + (best % nx) * S; z1 = bz0 + Math.floor(best / nx) * S;
+      if (clearLine(x0, z0, x1, z1)) return [{ x: x1, z: z1 }];
+    }
+    const g = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), done = new Uint8Array(N);
+    const gi = goal % nx, gj = (goal - gi) / nx;
+    const h = k => Math.hypot(k % nx - gi, Math.floor(k / nx) - gj);
+    const open = [start];
+    g[start] = 0;
+    while (open.length) {
+      let b = 0;
+      for (let q = 1; q < open.length; q++) if (g[open[q]] + h(open[q]) < g[open[b]] + h(open[b])) b = q;
+      const k = open.splice(b, 1)[0];
+      if (k === goal) break;
+      if (done[k]) continue;
+      done[k] = 1;
+      const i = k % nx, j = (k - i) / nx;
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+        const ii = i + di, jj = j + dj;
+        if ((!di && !dj) || ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue;
+        const kk = jj * nx + ii;
+        if (block[kk] || done[kk] || (di && dj && (block[j * nx + ii] || block[jj * nx + i]))) continue;
+        const ng = g[k] + (di && dj ? 1.4142 : 1);
+        if (ng < g[kk]) { g[kk] = ng; from[kk] = k; open.push(kk); }
+      }
+    }
+    if (from[goal] < 0) return [{ x: x1, z: z1 }];
+    const pts = [];
+    for (let k = goal; k !== start && k >= 0; k = from[k]) pts.push({ x: bx0 + (k % nx) * S, z: bz0 + Math.floor(k / nx) * S });
+    pts.reverse();
+    pts[pts.length - 1] = { x: x1, z: z1 };
+    const out = []; // 곧장 보이는 점까지 건너뛰어 꺾는 곳만 남긴다
+    let ax = x0, az = z0, q = 0;
+    while (q < pts.length) {
+      let far = q;
+      for (let t = pts.length - 1; t > q; t--) if (clearLine(ax, az, pts[t].x, pts[t].z)) { far = t; break; }
+      out.push(pts[far]); ax = pts[far].x; az = pts[far].z; q = far + 1;
+    }
+    return out;
+  }
+  function goRoute(list) {
+    if (place !== 'town' && L && !me.lv && !me.stair) list = [...findPath(me.x, me.z, list[0].x, list[0].z).slice(0, -1), ...list];
+    me.goal = list[0]; me.route = list.slice(1);
+  }
+  // 발밑 높이: 계단은 밟고 있는 디딤판 윗면, 2층은 바닥판 윗면(잰 값)
+  function footY() {
+    if (!isLib() || !L) return 0;
+    if (me.stair) {
+      const dk = libDeck(), rise = LIB.deckY / dk.S.n, tread = dk.S.run / dk.S.n, i = Math.floor((dk.foot - me.z) / tread);
+      return i < 0 ? 0 : Math.min(dk.S.n, i + 1) * rise + 0.0245; // 디딤판(두께 0.025)이 단 위 0.012에 얹혀 있다
+    }
+    return me.lv ? DECK_TOP : 0;
+  }
   // 2층을 받치는 기둥 자리
   const libPosts = (W, D) => {
     const zb = -D / 2 + LIB.deckD, xl = -W / 2 + LIB.deckD;
@@ -2608,7 +2703,9 @@ function start() {
 
   /* ---------- 걷기와 보기 ---------- */
 
-  const me = { x: 0, z: 0.4, yaw: 0, pitch: -0.07, face: 0, goal: null, step: 0, moving: false };
+  const me = { x: 0, z: 0.4, yaw: 0, pitch: -0.07, face: 0, goal: null, step: 0, moving: false, y: 0, lv: 0, stair: false, route: null };
+  // 바닥(1층)에 내려놓는다. 끝판왕 서재 2층에서 다른 곳으로 옮겨 갈 때
+  const ground = () => { me.y = 0; me.lv = 0; me.stair = false; me.route = null; };
   let view = '3p';    // '3p': 위에서 내려다보는 3인칭, '1p': 1인칭
   try { if (localStorage.getItem('book-room.view') === '1p') view = '1p'; } catch (e) { /* 저장소를 못 쓰면 3인칭으로 */ }
   let focus = null;   // 가까이 보는 자리: 책장 id, 'desk', 또는 null
@@ -2658,6 +2755,8 @@ function start() {
       const sx = Math.max(0, L.W / 2 + 0.3 - dist * tanH);
       const sz = Math.max(0, (needV / 2 - dist * t) / Math.sin(TILT));
       look = new THREE.Vector3(clamp(-sx, me.x, sx), 0.75, -0.04 * L.D + clamp(-sz, me.z, sz));
+      const up = isLib() ? clamp(0, me.y / DECK_TOP, 1) : 0; // 끝판왕 서재 2층에 올라가면 화면이 그쪽으로 따라간다
+      if (up) { look.y += up * 1.7; look.x += (me.x - look.x) * up * 0.35; look.z += (me.z - look.z) * up * 0.3; dist *= 1 - up * 0.15; }
     }
     return { pos: look.addScaledVector(DIR3, dist), quat: q3.clone() };
   }
@@ -2665,7 +2764,7 @@ function start() {
   // 걸어 다닐 때 카메라가 있을 자리
   function walkPose() {
     if (third()) return pose3();
-    return { pos: new THREE.Vector3(me.x, EYE, me.z), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(me.pitch, me.yaw, 0, 'YXZ')) };
+    return { pos: new THREE.Vector3(me.x, EYE + me.y, me.z), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(me.pitch, me.yaw, 0, 'YXZ')) };
   }
 
   const caseAt = id => (L.cases.find(c => c.id === id) || {}).at;
@@ -2741,7 +2840,12 @@ function start() {
       const taken = new Set(npcs.map(n => n.seat));
       townSeats.forEach(s => { if (!taken.has(s.id)) see('seat', s.id, s.x + s.ent.x * 0.55, s.z + s.ent.z * 0.55, 0.85, '책 읽기'); });
     }
+    else if (isLib() && (me.lv || me.stair)) { // 끝판왕 서재 2층(또는 계단 위)
+      const dk = libDeck();
+      see('down', 'down', dk.sx, dk.S.zTop - 0.25, 1.1, '1층으로 내려가기');
+    }
     else {
+      if (isLib()) { const dk = libDeck(); see('up', 'up', dk.sx, dk.foot + 0.4, 0.95, '2층으로 올라가기'); }
       const front = (at, out) => { const { n } = axes(at); return [at.x + n.x * out, at.z + n.z * out]; };
       L.cases.forEach(c => { const [x, z] = front(c.at, C.depth / 2 + 0.5); see('case', c.id, x, z, 1.15, `${c.name} 보기`); });
       if (B.theme === 'publib') see('lift', 'lift', PUB.lift, -L.D / 2 + 0.85, 1.1, '엘리베이터 타기');
@@ -2768,6 +2872,8 @@ function start() {
     else if (near.kind === 'board') emit('room:pick', { kind: 'board' });
     else if (near.kind === 'seat') emit('room:pick', { kind: 'read' }); // 가장 가까운 빈자리, 곧 이 자리에 앉는다
     else if (near.kind === 'lift') emit('room:pick', { kind: 'lift' });
+    else if (near.kind === 'up') goRoute([...upRoute(libDeck()), { x: libDeck().S.x0 - 0.7, z: (libDeck().back[2] + libDeck().back[3]) / 2, raw: true }]);
+    else if (near.kind === 'down') goRoute(downRoute(libDeck()));
     else gate({ kind: 'door' });
   }
 
@@ -2832,6 +2938,7 @@ function start() {
       if (a) {
         const { n } = axes(a);
         const out = (was === 'desk' ? DESK.d / 2 : C.depth / 2) + 0.95;
+        ground();
         me.x = clamp(-L.W / 2 + 0.4, a.x + n.x * out, L.W / 2 - 0.4);
         me.z = clamp(-L.D / 2 + 0.4, a.z + n.z * out, L.D / 2 - 0.4);
         me.face = Math.atan2(-n.x, -n.z);
@@ -3040,10 +3147,28 @@ function start() {
     if (!o) {
       // 3인칭에서는 바닥을 누르면 거기로 걸어간다
       if (third() && !focus) {
+        if (isLib()) { // 2층 바닥을 눌렀으면 계단으로 올라가서 그리로, 2층에서 1층 바닥을 눌렀으면 내려가서 그리로
+          const dk = libDeck();
+          const up = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -LIB.deckY), new THREE.Vector3());
+          if (up && onDeck({ ...dk, back: [dk.back[0] - 0.2, dk.back[1] + 0.2, dk.back[2] - 0.3, dk.back[3] + 0.2], left: [dk.left[0] - 0.3, dk.left[1] + 0.2, dk.left[2], dk.left[3] + 0.3] }, up.x, up.z)) {
+            const x = clamp(dk.back[0], up.x, dk.back[1]), z = clamp(dk.back[2], up.z, dk.left[3]);
+            const tx = z > dk.back[3] ? clamp(dk.left[0], x, dk.left[1]) : x, tz = tx > dk.left[1] ? clamp(dk.back[2], z, dk.back[3]) : z;
+            if (me.lv) goRoute(deckRoute(dk, tx, tz));
+            else { const after = dk.back[3] < tz ? [{ x: (dk.left[0] + dk.left[1]) / 2, z: (dk.back[2] + dk.back[3]) / 2, raw: true }] : []; goRoute([...upRoute(dk), ...after, { x: tx, z: tz, raw: true }]); }
+            return;
+          }
+          if (me.lv || me.stair) {
+            const pt = ray.ray.intersectPlane(floorPlane, new THREE.Vector3());
+            const [x0, x1, z0, z1] = bounds();
+            if (pt) goRoute([...(me.stair ? [] : deckRoute(dk, dk.sx, dk.S.zTop - 0.2)), ...downRoute(dk), { x: clamp(x0, pt.x, x1), z: clamp(z0, pt.z, z1) }]);
+            return;
+          }
+        }
         const pt = ray.ray.intersectPlane(floorPlane, new THREE.Vector3());
         const [x0, x1, z0, z1] = bounds();
         if (pt && pt.x > x0 - 1.5 && pt.x < x1 + 1.5 && pt.z > z0 - 3 && pt.z < z1 + 1.5) {
-          me.goal = { x: clamp(x0, pt.x, x1), z: clamp(z0, pt.z, z1) };
+          if (place === 'town') me.goal = { x: clamp(x0, pt.x, x1), z: clamp(z0, pt.z, z1) };
+          else goRoute([{ x: clamp(x0, pt.x, x1), z: clamp(z0, pt.z, z1) }]); // 방 안은 가구를 돌아서 간다
         }
       }
       return;
@@ -3683,7 +3808,7 @@ function start() {
       return;
     }
     if (len > 0.05) {
-      me.goal = null;
+      me.goal = null; me.route = null;
       if (len > 1) { f /= len; r /= len; }
       const yaw = tp ? 0 : me.yaw;
       const sin = Math.sin(yaw), cos = Math.cos(yaw);
@@ -3695,7 +3820,12 @@ function start() {
       if (dist < 0.08) {
         const pick = me.goal.pick;
         me.goal = null;
-        if (pick) gate(pick);
+        if (me.route && me.route.length) { // 갈 길의 다음 점(1층 바닥이면 가구를 돌아서)
+          const nx = me.route.shift();
+          if (nx.raw || place === 'town' || me.lv || me.stair) me.goal = nx;
+          else { const p = findPath(me.x, me.z, nx.x, nx.z); me.goal = p[0]; me.route = [...p.slice(1), ...me.route]; }
+        }
+        else if (pick) gate(pick);
       } else { vx = dx / dist; vz = dz / dist; }
     }
     const sp = Math.hypot(vx, vz);
@@ -3721,13 +3851,28 @@ function start() {
       });
       townBlocks.forEach(b => pushOut(b)); // 공원 분수와 긴 의자
     } else {
-      L.obstacles.forEach(o => pushOut(o.rect)); // 가구는 지나갈 수 없다
-      if (tp && !edit && me.x >= x1 - 0.02 && Math.abs(me.z - L.doorZ) < 0.42 && vx > 0.3) gate({ kind: 'door' }); // 오른쪽 벽의 문으로 걸어 나간다
+      // 끝판왕 서재: 계단 아래 입구로 걸어 들어가면 오르고, 2층에서는 난간 안쪽 길로만 걷는다
+      const dk = isLib() ? libDeck() : null;
+      const inMouth = dk && me.x > dk.mouth[0] && me.x < dk.mouth[1];
+      if (dk && !me.lv && !me.stair && inMouth && bz >= dk.foot - 0.02 && me.z < dk.foot) me.stair = true;
+      if (dk && me.stair) {
+        me.x = clamp(dk.mouth[0], me.x, dk.mouth[1]);
+        if (me.z >= dk.foot) { me.stair = false; me.lv = 0; }
+        else if (me.z <= dk.S.zTop) { me.stair = false; me.lv = 1; }
+      } else if (dk && me.lv) {
+        if (!onDeck(dk, me.x, me.z)) {
+          if (onDeck(dk, me.x, bz)) me.z = bz; else if (onDeck(dk, bx, me.z)) me.x = bx; else { me.x = bx; me.z = bz; }
+        }
+        if (me.x > dk.mouth[0] && me.x < dk.mouth[1] && me.z > dk.S.zTop) me.stair = true; // 위에서 계단으로 내려선다
+      } else {
+        L.obstacles.forEach(o => { if (!(inMouth && o.id === 'lib:stair' && me.z > dk.foot - 0.02)) pushOut(o.rect); }); // 가구는 지나갈 수 없다(계단 입구는 들어선다)
+        if (tp && !edit && me.x >= x1 - 0.02 && Math.abs(me.z - L.doorZ) < 0.42 && vx > 0.3) gate({ kind: 'door' }); // 오른쪽 벽의 문으로 걸어 나간다
+      }
     }
     if (me.goal && Math.hypot(me.x - bx, me.z - bz) < 0.0005) { // 막혔다
       const pick = me.goal.pick;
       const near2 = Math.hypot(me.goal.x - me.x, me.goal.z - me.z) < 0.6;
-      me.goal = null;
+      me.goal = null; me.route = null;
       if (pick && near2) gate(pick);
     }
     let da = Math.atan2(vx, vz) - me.face;
@@ -3770,12 +3915,13 @@ function start() {
           camera.position.lerp(pose3().pos, 1 - Math.exp(-dt * 7));
           camera.quaternion.copy(q3);
         } else {
-          camera.position.set(me.x, EYE, me.z);
+          camera.position.set(me.x, EYE + me.y, me.z);
           camera.rotation.set(me.pitch, me.yaw, 0);
         }
       }
 
-      if (spyCam && !cine) { // 살펴보기용: 앉은 자리를 정해 준 쪽에서 본다
+      if (spyCam && spyCam.at) { camera.position.copy(spyCam.at); camera.quaternion.copy(quatLook(spyCam.at, spyCam.look)); }
+      else if (spyCam && !cine) { // 살펴보기용: 앉은 자리를 정해 준 쪽에서 본다
         const sp = seatSpot();
         if (sp) {
           const pp = new THREE.Vector3(sp.x + sp.ent.x * spyCam.out + sp.tng.x * spyCam.side, spyCam.y, sp.z + sp.ent.z * spyCam.out + sp.tng.z * spyCam.side);
@@ -3791,6 +3937,7 @@ function start() {
         emit('room:near', n ? n.label : null);
       }
 
+      { const fy = footY(); me.y = Math.abs(fy - me.y) > 0.5 ? fy : me.y + (fy - me.y) * Math.min(1, dt * 16); } // 디딤판 사이는 부드럽게 잇는다
       // 캐릭터: 3인칭으로 걸어 다닐 때만 보인다
       avatar.visible = !!cine || (third() && !focus);
       const seat = seated && !edit ? seatSpot() : null;
@@ -3802,7 +3949,7 @@ function start() {
           avatar.position.set(seat.x, seat.y + Math.sin(now / 900) * 0.004, seat.z);
           avatar.rotation.y = yawNow;
           myBook.hold(now, 0, seat.pose);
-        } else { yawNow = null; avatar.position.set(me.x, 0, me.z); avatar.rotation.y = me.face; }
+        } else { yawNow = null; avatar.position.set(me.x, me.y, me.z); avatar.rotation.y = me.face; }
       }
       held.visible = !!cine || !!seat;
       stepReaders(dt, now);
@@ -3883,7 +4030,7 @@ function start() {
     if (lightNow() !== lightKey) applyLight();
     if (spawn) { // 문 안쪽에 서서 방 안을 본다
       spawn = false;
-      me.x = L.W / 2 - 1.5; me.z = L.doorZ; me.face = -Math.PI / 2; me.yaw = Math.PI / 2; me.pitch = -0.07; me.goal = null;
+      me.x = L.W / 2 - 1.5; me.z = L.doorZ; me.face = -Math.PI / 2; me.yaw = Math.PI / 2; me.pitch = -0.07; me.goal = null; ground();
     }
     if (first) resize();
     if (focus) {
@@ -3926,6 +4073,7 @@ function start() {
       seated = true;
       if (focus) setFocus(null);
       me.goal = null;
+      ground();
       me.x = s.x; me.z = s.z; me.face = s.face;
       if (opts && opts.color) myBook.mat.color.set(opts.color);
       if (opts && opts.show) startCine();
@@ -3962,7 +4110,7 @@ function start() {
       roomG.visible = furnG.visible = false;
       townG.visible = true;
       const hs = houses.find(h => h.id === from) || houses[0];
-      me.x = hs.doorX; me.z = hs.doorZ + 1.1; me.face = 0; me.goal = null;
+      me.x = hs.doorX; me.z = hs.doorZ + 1.1; me.face = 0; me.goal = null; ground();
       gateAt = performance.now();
       resetHint();
       applyView(false);
@@ -3988,6 +4136,8 @@ function start() {
     // 살펴보기용: 앉은 자리를 그 방향에서 보는 카메라(앞으로, 옆으로, 높이). 인자 없이 부르면 끈다.
     get cinePlan() { return lastPlan; }, // 마지막 책 읽기 장면이 고른 카메라(살펴보기용)
     spy: (out, side, y) => { spyCam = out == null ? null : { out, side, y }; if (!spyCam && L) applyView(false); },
+    eye: (px, py, pz, lx, ly, lz) => { spyCam = px == null ? null : { at: new THREE.Vector3(px, py, pz), look: new THREE.Vector3(lx, ly, lz) }; if (!spyCam && L) applyView(false); }, // 살펴보기: 그 자리에서 그 점을 본다
+    feet: () => ({ y: +me.y.toFixed(4), lv: me.lv, stair: me.stair, deckTop: DECK_TOP }),
     // 살펴보기용: 지금 자세에서 캐릭터의 부위(뼈)마다 차지하는 범위(캐릭터 발밑 기준, m)
     probe: () => {
       avatar.updateMatrixWorld(true);
@@ -4013,7 +4163,7 @@ function start() {
       return { sitW: +sitW.toFixed(2), avatarY: +avatar.position.y.toFixed(2), parts };
     },
     peek: () => ({ books: bookMeshes.size, picks: picks.length, focus, view, place, houses: houses.length, W: L && L.W, me: [+me.x.toFixed(2), +me.z.toFixed(2)], cam: camera.position.toArray().map(v => +v.toFixed(2)), dir: new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).toArray().map(v => +v.toFixed(2)), near: near && near.label }),
-    walkTo: (x, z) => { me.goal = { x, z }; }, // 확인용: 그 자리로 걸어간다
+    walkTo: (x, z) => { me.goal = { x, z }; me.route = null; }, // 확인용: 그 자리로 걸어간다
   };
 
   modelsReady.then(() => {
