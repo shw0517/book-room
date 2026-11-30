@@ -491,7 +491,17 @@
     </header>
     <div class="dlg__body">
       <p class="hint">고르면 캐릭터 가까운 빈자리에 놓여. 그다음 끌어서 옮기거나 놓을 자리를 누르면 돼. 지금은 시제품이라 그냥 들일 수 있고, 값은 아직 정하지 않았어.</p>
-      <div class="shop" id="shop"></div>
+      <div class="tabs" id="shop-tabs" role="tablist" aria-label="가구 종류">
+        <button type="button" role="tab" data-tab="base" aria-selected="true">기본 가구</button>
+        <button type="button" role="tab" data-tab="more" aria-selected="false">상점</button>
+      </div>
+      <div id="shop-base">
+        <div class="shop" id="shop"></div>
+      </div>
+      <div id="shop-store" hidden>
+        <p class="hint">서재를 더 꾸밀 물건들이야. 값은 아직 정하지 않았고, 시제품인 지금은 그냥 들일 수 있어. 소파와 안락의자는 책 읽는 자리가 돼.</p>
+        <div class="shop" id="shop-more"></div>
+      </div>
     </div>
   </div>
 </dialog>

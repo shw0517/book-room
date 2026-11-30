@@ -190,6 +190,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 /* 가구 들이기 창 */
+.tabs { display: flex; gap: 6px; margin: 0 0 16px; padding: 4px; border-radius: 12px; background: var(--paper-2); }
+.tabs[hidden] { display: none; }
+.tabs button { flex: 1; height: 40px; border: 0; border-radius: 9px; background: none; font-size: 14px; font-weight: 700; color: var(--ink-2); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
 .shop h3 { margin: 16px 0 8px; font-size: 14px; font-weight: 700; }
 .shop h3:first-child { margin-top: 0; }
 .shop__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }

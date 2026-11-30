@@ -979,6 +979,21 @@ function start() {
   let acts = null;
   let walkW = 0;
   let seated = false, sitW = 0; // 책 읽는 중이면 소파에 앉는다(걸으면 일어난다)
+  let holdW = 0;                // 두 손으로 책을 든 정도
+  let spyCam = null;            // 살펴보기용 카메라
+  // 앉아서 책 읽는 자세: 몸과 다리는 '앉기' 동작에서, 팔은 '두 손으로 들기' 동작에서 가져온다.
+  // (앉기 동작의 팔은 옆으로 늘어져서 소파 팔걸이를 뚫는다)
+  const isArm = t => /^arm-/.test(t.name);
+  function readingClips(anims) {
+    const sit = anims.find(a => a.name === 'sit');
+    const hold = anims.find(a => a.name === 'holding-both');
+    if (!sit) return null;
+    return {
+      body: new THREE.AnimationClip('sit-body', sit.duration, sit.tracks.filter(t => !isArm(t))),
+      armsDown: new THREE.AnimationClip('sit-arms', sit.duration, sit.tracks.filter(isArm)),
+      armsHold: hold ? new THREE.AnimationClip('hold-arms', hold.duration, hold.tracks.filter(isArm)) : null,
+    };
+  }
   let avatarKey = '';
 
   async function setAvatar(key) {
@@ -1013,9 +1028,15 @@ function start() {
       acts.walk.play();
       acts.walk.setEffectiveWeight(0);
       walkW = 0;
-      const sitClip = g.animations.find(a => a.name === 'sit');
-      if (sitClip) { acts.sit = mixer.clipAction(sitClip); acts.sit.play(); acts.sit.setEffectiveWeight(0); }
+      const rc = readingClips(g.animations);
+      if (rc) {
+        acts.sit = mixer.clipAction(rc.body);
+        acts.armsDown = mixer.clipAction(rc.armsDown);
+        acts.armsHold = rc.armsHold ? mixer.clipAction(rc.armsHold) : null;
+        [acts.sit, acts.armsDown, acts.armsHold].forEach(a => { if (a) { a.play(); a.setEffectiveWeight(0); } });
+      }
       sitW = 0;
+      holdW = 0;
     }
   }
 
@@ -1027,7 +1048,10 @@ function start() {
   let place = 'in';     // 'in': 집 안, 'town': 마을
   let houses = [];      // 마을의 집: { id, doorX, doorZ, box }
   let townPicks = [];
-  const TOWN = { w: 32, d: 24, road: 3 };
+  const TOWN = { w: 58, d: 48, road: 3 };
+  const ROADS = [-9.6, 3, 18.6];     // 가로로 난 길 세 줄(북쪽, 가운데, 남쪽)
+  const ROWS_Z = [-14.2, -1.6, 14];  // 길마다 그 뒤에 선 집 줄
+  const LANES = [-12.8, 12.8];       // 길을 잇는 샛길
   const PLAZA = { x: 0, z: 7.6, r: 3 }; // 마을 가운데 광장
   const ROOFS = ['#d9694f', '#5b7fb4', '#6aa56a', '#9a6fb0', '#e0a03c'];
 
@@ -1080,16 +1104,25 @@ function start() {
       m.receiveShadow = true;
       townG.add(m);
     };
-    flat(TOWN.w - 3, 1.9, TM.path, 0, TOWN.road);
+    ROADS.forEach(z => flat(TOWN.w - 3, 1.9, TM.path, 0, z));
+    LANES.forEach(x => flat(1.5, ROADS[2] - ROADS[0], TM.path, x, (ROADS[0] + ROADS[2]) / 2));
 
-    const list = B.houses;
-    const gap = 6.4, w = 3.6, d = 3.2, h = 2.2, zc = -1.6;
-    const front = zc + d / 2;
-    list.forEach((hs, i) => {
-      const x = (i - (list.length - 1) / 2) * gap;
+    // 집터: 가운데 줄 한가운데 네 자리에 이웃들(내 집 포함), 나머지는 주인을 기다리는 빈집
+    const named = B.houses;
+    const w = 3.6, d = 3.2, h = 2.2;
+    const xs = [-22.4, -16, -9.6, -3.2, 3.2, 9.6, 16, 22.4];
+    const plots = [];
+    xs.forEach((x, k) => {
+      plots.push({ hs: named[k - 2] || { id: `v-m${k}`, name: '빈집', vacant: true }, x, zc: ROWS_Z[1], road: ROADS[1] });
+      plots.push({ hs: { id: `v-n${k}`, name: '빈집', vacant: true }, x, zc: ROWS_Z[0], road: ROADS[0] });
+      plots.push({ hs: { id: `v-s${k}`, name: '빈집', vacant: true }, x, zc: ROWS_Z[2], road: ROADS[2] });
+    });
+    plots.forEach(({ hs, x, zc, road }, i) => {
+      const front = zc + d / 2;
       const tag = { kind: 'house', id: hs.id };
-      const parts = [[hs.name, 700, INK]];
+      const parts = [[hs.name, 700, hs.vacant ? '#7d766a' : INK]];
       if (hs.mine) parts.push(['내 집', 500, '#5d564c']);
+      else if (hs.vacant) parts.push(['주인을 기다려', 500, '#7d766a']);
       else if (!hs.open) parts.push(['나만 보기', 700, STAMP]);
       const hm = fitted(['houseA', 'houseB', 'houseC', 'houseD', 'houseE'][i % 5], { w });
       if (hm) {
@@ -1144,8 +1177,8 @@ function start() {
         townPicks.push(body, roof, door, plate);
       }
       townG.add(box(0.08, 0.7, 0.08, M.white, x + 1.4, 0.35, front + 1.05), box(0.34, 0.22, 0.24, TM.red, x + 1.4, 0.8, front + 1.05));
-      flat(1.1, TOWN.road - front - 0.2, TM.path, x, (front + TOWN.road) / 2);
-      houses.push({ id: hs.id, name: hs.name, doorX: x, doorZ: front, box: [x - w / 2 - 0.28, x + w / 2 + 0.28, zc - d / 2 - 0.28, front + 0.28] });
+      flat(1.1, road - front - 0.2, TM.path, x, (front + road) / 2);
+      houses.push({ id: hs.id, name: hs.name, vacant: !!hs.vacant, doorX: x, doorZ: front, road, box: [x - w / 2 - 0.28, x + w / 2 + 0.28, zc - d / 2 - 0.28, front + 0.28] });
     });
 
     // 마을 가운데 광장: 돌바닥, 게시판, 긴 의자, 등. 게시판에 글이 실제로 오가는 건 서버가 붙은 뒤다.
@@ -1157,6 +1190,7 @@ function start() {
     ring.receiveShadow = true;
     townG.add(stone, ring);
     flat(1.5, PLAZA.z - PLAZA.r - TOWN.road + 0.6, TM.path, PLAZA.x, (TOWN.road + PLAZA.z - PLAZA.r) / 2);
+    flat(1.5, ROADS[2] - PLAZA.z - PLAZA.r + 0.6, TM.path, PLAZA.x, (ROADS[2] + PLAZA.z + PLAZA.r) / 2); // 광장에서 남쪽 길로
     const bz = PLAZA.z - PLAZA.r + 0.7; // 게시판은 광장 뒤쪽에서 앞을 본다
     const boardTag = { kind: 'board' };
     const panel = box(1.9, 1.05, 0.07, M.wood, PLAZA.x, 1.25, bz);
@@ -1199,27 +1233,44 @@ function start() {
       ball(0.85 * k, r() > 0.5 ? TM.leaf : TM.leaf2, x, 1.45 * k, z, 0.92);
     };
     for (let x = -TOWN.w / 2 + 1.4; x < TOWN.w / 2 - 1; x += 2.5) tree(x + r() * 0.8, -TOWN.d / 2 + 1.5 + r() * 1.3, 0.9 + r() * 0.5);
-    [-3.2, 0.6, 4.6].forEach(z => { tree(-TOWN.w / 2 + 1.5 + r() * 0.6, z, 1 + r() * 0.3); tree(TOWN.w / 2 - 1.5 - r() * 0.6, z, 1 + r() * 0.3); });
-    for (let i = 0; i < list.length - 1; i++) {
-      const x = (i + 0.5 - (list.length - 1) / 2) * gap;
-      if (!put(townG, 'bushL', { h: 0.75 }, x - 0.4, 0, front - 0.5, r() * 6.28)) ball(0.5, TM.leaf2, x - 0.4, 0.32, front - 0.5, 0.7);
-      if (!put(townG, 'bush', { h: 0.5 }, x + 0.45, 0, front - 0.1, r() * 6.28)) ball(0.42, TM.leaf, x + 0.45, 0.28, front - 0.2, 0.7);
+    for (let z = -19; z < TOWN.d / 2 - 2; z += 4.4) { tree(-TOWN.w / 2 + 1.5 + r() * 0.6, z + r(), 1 + r() * 0.3); tree(TOWN.w / 2 - 1.5 - r() * 0.6, z + r(), 1 + r() * 0.3); }
+    for (let x = -TOWN.w / 2 + 3; x < TOWN.w / 2 - 2; x += 3.4) tree(x + r(), TOWN.d / 2 - 1.2 - r() * 0.8, 0.9 + r() * 0.5); // 남쪽 끝
+    // 걸어 다니는 데를 막지 않는 자리인가(길, 샛길, 문 앞, 광장, 집을 피한다)
+    const open = (x, z, pad) => !ROADS.some(rz => Math.abs(z - rz) < 0.95 + pad)
+      && !LANES.some(lx => Math.abs(x - lx) < 0.75 + pad)
+      && !(Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.r + 0.3 + pad)
+      && !(Math.abs(x - PLAZA.x) < 0.75 + pad && z > TOWN.road && z < ROADS[2])
+      && !houses.some(hs => (x > hs.box[0] - pad && x < hs.box[1] + pad && z > hs.box[2] - pad && z < hs.box[3] + pad)
+        || (Math.abs(x - hs.doorX) < 0.55 + pad && z > hs.doorZ - 0.2 && z < hs.road));
+    // 집 사이사이의 덤불
+    ROWS_Z.forEach(zc => {
+      const front = zc + d / 2;
+      for (let k = 0; k < xs.length - 1; k++) {
+        const x = xs[k] + 3.2;
+        if (!open(x, front - 0.4, 0.5)) continue;
+        if (!put(townG, 'bushL', { h: 0.75 }, x - 0.4, 0, front - 0.5, r() * 6.28)) ball(0.5, TM.leaf2, x - 0.4, 0.32, front - 0.5, 0.7);
+        if (!put(townG, 'bush', { h: 0.5 }, x + 0.45, 0, front - 0.1, r() * 6.28)) ball(0.42, TM.leaf, x + 0.45, 0.28, front - 0.2, 0.7);
+      }
+    });
+    // 빈 풀밭 여기저기의 나무
+    for (let i = 0; i < 26; i++) {
+      const x = (r() - 0.5) * (TOWN.w - 8), z = -19 + r() * 39;
+      if (open(x, z, 1.1)) tree(x, z, 0.85 + r() * 0.5);
     }
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 130; i++) {
       const x = (r() - 0.5) * (TOWN.w - 5);
-      const z = TOWN.road + (r() > 0.5 ? 1.3 + r() * 1.6 : -1.3 - r() * 0.7);
-      if (houses.some(hs => Math.abs(x - hs.doorX) < 0.9 && z < TOWN.road)) continue; // 문 앞 길은 비운다
-      if (Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.r + 0.3 || (Math.abs(x - PLAZA.x) < 1 && z > TOWN.road)) continue; // 광장과 그 길도 비운다
+      const z = ROADS[i % 3] + (r() > 0.5 ? 1.3 + r() * 1.6 : -1.3 - r() * 0.7);
+      if (!open(x, z, 0.15)) continue; // 길과 문 앞, 광장은 비운다
       if (!put(townG, ['flowerR', 'flowerY', 'flowerP'][i % 3], { h: 0.34 }, x, 0, z, r() * 6.28)) ball(0.07, TM.petals[i % 4], x, 0.09, z);
     }
   }
 
   function townSun() {
-    sun.position.set(-9, 16, 9);
-    sun.target.position.set(0, 0, -1);
+    sun.position.set(-16, 30, 16);
+    sun.target.position.set(0, 0, 0);
     const sc = sun.shadow.camera;
-    sc.left = -20; sc.right = 20; sc.top = 20; sc.bottom = -20;
-    sc.near = 0.5; sc.far = 50;
+    sc.left = -36; sc.right = 36; sc.top = 36; sc.bottom = -36;
+    sc.near = 0.5; sc.far = 110;
     sc.updateProjectionMatrix();
   }
 
@@ -1409,7 +1460,7 @@ function start() {
       if (dd < reach && dd < bestD) { bestD = dd; best = { kind, id, label }; }
     };
     if (place === 'town') {
-      houses.forEach(hs => see('house', hs.id, hs.doorX, hs.doorZ + 0.5, 1.5, `${hs.name} 들어가기`));
+      houses.forEach(hs => see('house', hs.id, hs.doorX, hs.doorZ + 0.5, 1.5, hs.vacant ? '빈집 살펴보기' : `${hs.name} 들어가기`));
       see('board', 'board', PLAZA.x, PLAZA.z - PLAZA.r + 1.6, 1.5, '게시판 보기');
     }
     else {
@@ -1907,12 +1958,17 @@ function start() {
   // 값은 모델에서 잰 것이다(tools/glb_seat.py): 방석 윗면이 바닥에서 0.44m, 방석 가운데가 가구 가운데보다 0.09m 앞.
   // 앉은 자세의 엉덩이가 캐릭터 발밑 기준 0.13m쯤 위라서 y는 0.3.
   const SEATS = {
-    loungeChair: { spots: [0], out: 0.18, y: 0.32 },
-    loungeChairRelax: { spots: [0], out: 0.02, y: 0.32 },
-    loungeSofa: { spots: [-0.465, 0.465], out: 0.18, y: 0.32 },
+    loungeChair: { spots: [0], out: 0.24, y: 0.4 },
+    loungeChairRelax: { spots: [0], out: 0.02, y: 0.4 },
+    loungeSofa: { spots: [-0.465, 0.465], out: 0.24, y: 0.4 },
+    // 상점의 소파들(같은 방식으로 잰 값)
+    loungeSofaLong: { spots: [-0.465, 0.465], out: -0.15, y: 0.4 },
+    loungeDesignChair: { spots: [0], out: 0.28, y: 0.4 },
+    loungeDesignSofa: { spots: [-0.53, 0.53], out: 0.28, y: 0.4 },
   };
   // 책을 든 자리(캐릭터 기준)와 기울기. 소파에서는 무릎 위에, 책상에서는 책상 위에 펼친다.
-  const POSE = { sofa: { y: 0.3, z: 0.42, tilt: -1.15 }, desk: { y: 0.4, z: 0.44, tilt: -1.3 } };
+  // 소파: 앞으로 뻗은 두 손 사이(손은 캐릭터 발밑 기준 높이 0.05~0.36, 앞으로 0.57까지). 책상: 팔은 내리고 책은 책상 위에.
+  const POSE = { sofa: { y: 0.24, z: 0.5, tilt: -1.0 }, desk: { y: 0.38, z: 0.44, tilt: -1.35 } };
   // owner: 주인 자리(책상 의자)까지 넣는다. 내가 앉을 자리를 찾을 때는 내 집에서만 참이다.
   function seatList(owner = !B.visiting) {
     if (!L) return [];
@@ -1923,7 +1979,7 @@ function start() {
       const { n, tng } = axes(it);
       // ent: 걸어 들어오는 쪽(소파는 앞쪽). 앉으면 그쪽을 본다.
       def.spots.forEach((sx, i) => out.push({
-        id: `${id}:${i}`, item: id, kind: 'sofa', ent: n, tng, pose: POSE.sofa,
+        id: `${id}:${i}`, item: id, kind: 'sofa', ent: n, tng, pose: POSE.sofa, hold: 1,
         x: it.x + tng.x * sx + n.x * def.out, z: it.z + tng.z * sx + n.z * def.out,
         y: def.y, face: it.r * Math.PI / 2,
       }));
@@ -1933,9 +1989,9 @@ function start() {
     if (d && owner) {
       const { n, tng } = axes(d);
       out.push({
-        id: 'desk:0', item: 'desk', kind: 'desk', ent: n, tng, pose: POSE.desk, // 의자 뒤(책상 반대쪽)에서 걸어 들어와 책상을 보고 앉는다
+        id: 'desk:0', item: 'desk', kind: 'desk', ent: n, tng, pose: POSE.desk, hold: 0, // 의자 뒤(책상 반대쪽)에서 걸어 들어와 책상을 보고 앉는다
         x: d.x - tng.x * 0.22 + n.x * 0.59, z: d.z - tng.z * 0.22 + n.z * 0.59,
-        y: 0.36, face: d.r * Math.PI / 2 + Math.PI + 0.35,
+        y: 0.39, face: d.r * Math.PI / 2 + Math.PI + 0.35,
       });
     }
     return out;
@@ -2045,7 +2101,7 @@ function start() {
       const book = makeBook(r.color || '#7a4a8c');
       g.add(book.g);
       readersG.add(g);
-      const npc = { g, book, seat: seat.id, pose: seat.pose, t0: performance.now(), sec0: +r.sec || 0, mixer: null, tag: makeTag(r.who || '손님'), phase: 2.7 + i * 3.1 };
+      const npc = { g, book, seat: seat.id, pose: seat.pose, hold: seat.hold, t0: performance.now(), sec0: +r.sec || 0, mixer: null, tag: makeTag(r.who || '손님'), phase: 2.7 + i * 3.1 };
       npcs.push(npc);
       gltf.loadAsync(`models/people/character-${r.avatar}.glb`).then(m => {
         if (!npcs.includes(npc)) return;
@@ -2062,8 +2118,12 @@ function start() {
           o.material.envMapIntensity = 0.45;
         });
         g.add(obj);
-        const sit = m.animations.find(a => a.name === 'sit');
-        if (sit) { npc.mixer = new THREE.AnimationMixer(obj); npc.mixer.clipAction(sit).play(); }
+        const rc = readingClips(m.animations);
+        if (rc) {
+          npc.mixer = new THREE.AnimationMixer(obj);
+          npc.mixer.clipAction(rc.body).play();
+          npc.mixer.clipAction(npc.hold && rc.armsHold ? rc.armsHold : rc.armsDown).play();
+        }
       }).catch(() => { /* 모델을 못 불러오면 책과 시간표만 보인다 */ });
     });
   }
@@ -2111,7 +2171,7 @@ function start() {
     const fx = s.x + s.ent.x * Math.min(1, front), fz = s.z + s.ent.z * Math.min(1, front);
     const sideA = clearRun(fx, fz, s.tng.x, s.tng.z, 3.4, s.item, 0.2);
     const sideB = clearRun(fx, fz, -s.tng.x, -s.tng.z, 3.4, s.item, 0.2);
-    cine = { t: 0, s, front, sd: sideA >= sideB ? 1 : -1, side: Math.max(sideA, sideB), walk: 1, sit: 0 };
+    cine = { t: 0, s, front, sd: sideA >= sideB ? 1 : -1, side: Math.max(sideA, sideB), walk: 1, sit: 0, hold: 0 };
     tween = null;
     emit('room:cine', true);
     stepCine(0);
@@ -2145,6 +2205,7 @@ function start() {
     avatar.scale.set(2 - sq, sq, 2 - sq);
     c.walk = t < 1.5 ? 1 : 0;
     c.sit = jump > 0.45 ? 1 : 0;
+    c.hold = t > 3.05 ? s.hold : 0; // 책을 들어 올릴 때 두 팔도 올라온다(책상에서는 책을 책상에 놓는다)
     // 옆구리에 낀 책을 들어 올려 촥 편다
     const up = easeOut(part(t, 3.0, 3.4));
     const open = easeBack(part(t, 3.28, 3.75));
@@ -2327,6 +2388,15 @@ function start() {
         }
       }
 
+      if (spyCam && !cine) { // 살펴보기용: 앉은 자리를 정해 준 쪽에서 본다
+        const sp = seatSpot();
+        if (sp) {
+          const pp = new THREE.Vector3(sp.x + sp.ent.x * spyCam.out + sp.tng.x * spyCam.side, spyCam.y, sp.z + sp.ent.z * spyCam.out + sp.tng.z * spyCam.side);
+          camera.position.copy(pp);
+          camera.quaternion.copy(quatLook(pp, new THREE.Vector3(sp.x, 0.65, sp.z)));
+        }
+      }
+
       // 가까이 온 것이 바뀌면 알린다(스페이스 안내)
       const n = focus || tween || edit || cine ? null : findNear();
       if ((n && n.kind + n.id) !== (near && near.kind + near.id)) {
@@ -2352,9 +2422,15 @@ function start() {
       if (mixer) {
         walkW += ((cine ? cine.walk : me.moving && !tween ? 1 : 0) - walkW) * Math.min(1, dt * 10);
         sitW = acts.sit ? sitW + ((cine ? cine.sit : seat ? 1 : 0) - sitW) * Math.min(1, dt * (cine ? 16 : 8)) : 0;
+        holdW += ((cine ? cine.hold : seat ? seat.hold : 0) - holdW) * Math.min(1, dt * 10);
+        const hw = acts.armsHold ? holdW : 0;
         acts.walk.setEffectiveWeight(walkW * (1 - sitW));
         acts.idle.setEffectiveWeight((1 - walkW) * (1 - sitW));
-        if (acts.sit) acts.sit.setEffectiveWeight(sitW);
+        if (acts.sit) {
+          acts.sit.setEffectiveWeight(sitW);
+          acts.armsDown.setEffectiveWeight(sitW * (1 - hw));
+          if (acts.armsHold) acts.armsHold.setEffectiveWeight(sitW * hw);
+        }
         mixer.update(dt);
       } else if (chibi) {
         const limbs = chibi.userData.limbs;
@@ -2479,7 +2555,7 @@ function start() {
     zoom: () => setZoom(fz.zoom > 1.01 ? 1 : 2.4, true),
     // 문 밖 마을로 나간다. from: 방금 나온 집
     town: async from => {
-      await ensureFonts(B.houses.map(h => h.name).join('') + '내 집나만 보기광장 게시판글과 댓글이 올라올 자리');
+      await ensureFonts(B.houses.map(h => h.name).join('') + '내 집나만 보기광장 게시판글과 댓글이 올라올 자리빈집주인을 기다려');
       await ensureKinds(['benchCushion']);
       if (focus) { focus = null; emit('room:focus', null); }
       place = 'town';
@@ -2515,6 +2591,32 @@ function start() {
     // 확인용: 지금 무엇이 그려져 있는지
     // 살펴보기용: 책 읽기 장면을 그 시각에 멈춰 세운다(음수면 풀어 준다)
     cineAt: t => { if (t < 0) { if (cine) { cine.hold = false; cine.t = 9; } return; } if (!cine) startCine(); if (cine) { cine.t = t; cine.hold = true; } },
+    // 살펴보기용: 앉은 자리를 그 방향에서 보는 카메라(앞으로, 옆으로, 높이). 인자 없이 부르면 끈다.
+    spy: (out, side, y) => { spyCam = out == null ? null : { out, side, y }; if (!spyCam && L) applyView(false); },
+    // 살펴보기용: 지금 자세에서 캐릭터의 부위(뼈)마다 차지하는 범위(캐릭터 발밑 기준, m)
+    probe: () => {
+      avatar.updateMatrixWorld(true);
+      const v = new THREE.Vector3();
+      const parts = {};
+      avatar.traverse(o => {
+        if (!o.isSkinnedMesh) return;
+        o.skeleton.update();
+        const si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight;
+        for (let i = 0; i < o.geometry.attributes.position.count; i++) {
+          o.getVertexPosition(i, v);
+          v.applyMatrix4(o.matrixWorld);
+          avatar.worldToLocal(v);
+          let best = 0, bw = -1;
+          for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; best = si.getComponent(i, k); } }
+          const name = o.skeleton.bones[best].name;
+          const q = parts[name] || (parts[name] = { n: 0, x: [9, -9], y: [9, -9], z: [9, -9] });
+          q.n++;
+          [['x', v.x], ['y', v.y], ['z', v.z]].forEach(([k, val]) => { q[k][0] = Math.min(q[k][0], val); q[k][1] = Math.max(q[k][1], val); });
+        }
+      });
+      Object.values(parts).forEach(q => ['x', 'y', 'z'].forEach(k => { q[k] = q[k].map(n => +n.toFixed(2)); }));
+      return { sitW: +sitW.toFixed(2), avatarY: +avatar.position.y.toFixed(2), parts };
+    },
     peek: () => ({ books: bookMeshes.size, picks: picks.length, focus, view, place, houses: houses.length, W: L && L.W, me: [+me.x.toFixed(2), +me.z.toFixed(2)], cam: camera.position.toArray().map(v => +v.toFixed(2)) }),
   };
 

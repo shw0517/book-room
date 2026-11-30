@@ -179,7 +179,20 @@
     { k: 'rugRectangle', name: '깔개', group: '깔개와 그 밖', flat: true }, { k: 'rugRound', name: '둥근 깔개', group: '깔개와 그 밖', flat: true },
     { k: 'rugSquare', name: '네모 깔개', group: '깔개와 그 밖', flat: true }, { k: 'rugDoormat', name: '작은 깔개', group: '깔개와 그 밖', flat: true },
     { k: 'coatRackStanding', name: '옷걸이', group: '깔개와 그 밖' }, { k: 'trashcan', name: '휴지통', group: '깔개와 그 밖' },
+    // 상점 물건(shop). 값은 아직 정하지 않았다. SHOP_OPEN을 끄면 상점 탭이 사라지고 새로 들일 수 없다(이미 놓은 것은 남는다).
+    { k: 'loungeSofaLong', name: '긴 소파', group: '의자', shop: true }, { k: 'loungeDesignChair', name: '둥근 안락의자', group: '의자', shop: true },
+    { k: 'loungeDesignSofa', name: '둥근 소파', group: '의자', shop: true }, { k: 'loungeSofaOttoman', name: '발 받침', group: '의자', shop: true },
+    { k: 'chairModernCushion', name: '모던 의자', group: '의자', shop: true },
+    { k: 'tableCoffeeGlass', name: '유리 탁자', group: '탁자와 장', shop: true }, { k: 'tableCoffeeSquare', name: '네모 탁자', group: '탁자와 장', shop: true },
+    { k: 'tableCross', name: '엇다리 탁자', group: '탁자와 장', shop: true }, { k: 'bookcaseOpenLow', name: '낮은 장식장', group: '탁자와 장', shop: true },
+    { k: 'bookcaseClosedWide', name: '넓은 장', group: '탁자와 장', shop: true }, { k: 'cabinetTelevisionDoors', name: '문 달린 낮은 장', group: '탁자와 장', shop: true },
+    { k: 'rugRounded', name: '모서리 둥근 깔개', group: '깔개와 그 밖', flat: true, shop: true },
+    { k: 'bear', name: '곰 인형', group: '깔개와 그 밖', shop: true }, { k: 'pillow', name: '쿠션', group: '깔개와 그 밖', shop: true },
+    { k: 'pillowBlue', name: '파란 쿠션', group: '깔개와 그 밖', shop: true }, { k: 'speaker', name: '스피커', group: '깔개와 그 밖', shop: true },
+    { k: 'cardboardBoxClosed', name: '상자', group: '깔개와 그 밖', shop: true }, { k: 'cardboardBoxOpen', name: '열린 상자', group: '깔개와 그 밖', shop: true },
+    { k: 'books', name: '책 더미', group: '깔개와 그 밖', shop: true },
   ];
+  const SHOP_OPEN = true; // 공개할 때 상점을 끄려면 false
   const KINDS = new Set(CATALOG.map(c => c.k));
   // 예전 저장(종류 없이 이름만 있던 것)의 가구가 어떤 종류였는지
   const OLD_KIND = { rug: 'rugRectangle', lampFloor: 'lampRoundFloor', lounge: 'loungeChair', side: 'sideTable', plantBig: 'pottedPlant', coat: 'coatRackStanding' };
@@ -997,6 +1010,7 @@
 
   // 마을에서 집 문으로 걸어 들어갔다
   function enterById(id) {
+    if (String(id).startsWith('v-')) { slip({ text: '빈집이야. 아직 주인이 없어. 나중에 다른 사람의 서재가 들어올 자리야.' }); return; }
     if (id === 'me') { enterHouse(home, null); slip({ text: '내 집에 들어왔어.' }); }
     else visit(id);
   }
@@ -1555,12 +1569,21 @@
   buildSwatches();
   buildPaints();
   buildAvatars();
-  // 가구 들이기 창: 종류별로 묶어 보여 준다
-  [...new Set(CATALOG.map(c => c.group))].forEach(group => {
-    $('#shop').append(el('h3', null, group), el('div', { class: 'shop__grid' },
-      ...CATALOG.filter(c => c.group === group).map(c => el('button', { type: 'button', 'data-shop': c.k },
+  // 가구 들이기 창: 기본 가구와 상점을 탭으로 나누고, 종류별로 묶어 보여 준다
+  const fillShop = (box, items) => [...new Set(items.map(c => c.group))].forEach(group => {
+    box.append(el('h3', null, group), el('div', { class: 'shop__grid' },
+      ...items.filter(c => c.group === group).map(c => el('button', { type: 'button', 'data-shop': c.k },
         el('img', { src: `models/furn/thumbs/${c.k}.png`, alt: '', loading: 'lazy' }), el('span', null, c.name)))));
   });
+  fillShop($('#shop'), CATALOG.filter(c => !c.shop));
+  fillShop($('#shop-more'), CATALOG.filter(c => c.shop));
+  $('#shop-tabs').hidden = !SHOP_OPEN;
+  $$('#shop-tabs [data-tab]').forEach(tab => tab.addEventListener('click', () => {
+    const more = tab.dataset.tab === 'more';
+    $$('#shop-tabs [data-tab]').forEach(t => t.setAttribute('aria-selected', String(t === tab)));
+    $('#shop-base').hidden = more;
+    $('#shop-store').hidden = !more;
+  }));
   applyPaint();
   render();
 })();
