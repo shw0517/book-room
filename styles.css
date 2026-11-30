@@ -649,6 +649,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .find__item.has-cover { grid-template-columns: 38px 1fr; column-gap: 10px; }
 .find__item.has-cover > :not(.find__cover) { grid-column: 2; }
 .find__cover { grid-row: 1 / span 2; width: 38px; height: 56px; object-fit: cover; border-radius: 3px; background: var(--line); }
+/* 책 꽂기 창: 고른 책의 표지를 책장 그림 대신 크게 */
+.preview.has-cover .preview__shelf { display: none; }
+.preview__cover { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.preview__cover[hidden] { display: none; }
+.preview__cover img { width: 100%; max-width: 230px; max-height: 340px; object-fit: contain; border-radius: 4px; box-shadow: 0 6px 18px rgba(0,0,0,.22); background: var(--line); }
+.preview__cover figcaption { font-size: 11px; color: var(--ink-2); }
+@media (max-width: 720px) { .preview__cover img { max-height: 210px; } }
 /* 펼친 책의 표지(없으면 제목과 색으로 그린 표지) */
 .page__cover { margin: 0 0 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .page__cover[hidden] { display: none; }

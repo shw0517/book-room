@@ -921,6 +921,17 @@
     $('#pv-no').textContent = pad3(n);
     $('#pv-stamp').textContent = F('reading').checked ? '읽는 중' : fmtDate(d.read);
     $('#pv-order').textContent = `${num(n)}번째 책`;
+    // 찾아서 고른 책(또는 고치는 책)에 표지가 있으면 책장 그림 대신 표지를 크게
+    const tt = F('title').value.trim();
+    const cv = picked && picked.title === tt ? picked.cover : editing && editing.title === tt ? editing.cover : '';
+    const url = coverUrl(cv, 'L'), fig = $('#pv-cover'), img = $('#pv-cover-img'), pv = fig.closest('.preview');
+    if (!url) { fig.hidden = true; pv.classList.remove('has-cover'); img.removeAttribute('src'); }
+    else if (img.getAttribute('src') !== url) {
+      fig.hidden = true;
+      img.onload = () => { fig.hidden = false; pv.classList.add('has-cover'); };
+      img.onerror = () => { fig.hidden = true; pv.classList.remove('has-cover'); };
+      img.src = url;
+    }
   }
 
   /* ---------- 별점 ---------- */
