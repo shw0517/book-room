@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const B = window.BookRoom;
 const wrap = document.getElementById('room');
@@ -824,6 +825,7 @@ function start() {
   }
   // 발밑 높이: 계단은 밟고 있는 디딤판 윗면, 2층은 바닥판 윗면(잰 값)
   function footY() {
+    if (place === 'town') return onBridge(me.x, me.z) ? 0.1 : 0; // 다리 바닥판 윗면
     if (!isLib() || !L) return 0;
     if (me.stair) {
       const dk = libDeck(), rise = LIB.deckY / dk.S.n, tread = dk.S.run / dk.S.n, i = Math.floor((dk.foot - me.z) / tread);
@@ -2211,7 +2213,7 @@ function start() {
   scene.add(avatar);
   let mixer = null;
   let acts = null;
-  let walkW = 0;
+  let walkW = 0, runW = 0;
   let seated = false, sitW = 0; // 책 읽는 중이면 소파에 앉는다(읽는 동안은 못 걷는다)
   let lockedAt = 0;
   let holdW = 0;                // 두 손으로 책을 든 정도
@@ -2262,6 +2264,8 @@ function start() {
       acts.idle.play();
       acts.walk.play();
       acts.walk.setEffectiveWeight(0);
+      const sprint = g.animations.find(a => a.name === 'sprint');
+      if (sprint) { acts.run = mixer.clipAction(sprint); acts.run.play(); acts.run.setEffectiveWeight(0); }
       walkW = 0;
       const rc = readingClips(g.animations);
       if (rc) {
@@ -2283,13 +2287,32 @@ function start() {
   let place = 'in';     // 'in': 집 안, 'town': 마을
   let houses = [];      // 마을의 집: { id, doorX, doorZ, box }
   let townPicks = [];
-  const TOWN = { w: 58, d: 48, road: 3 };
-  const ROADS = [-9.6, 3, 18.6];     // 가로로 난 길 세 줄(북쪽, 가운데, 남쪽)
-  const ROWS_Z = [-14.2, -1.6, 14];  // 길마다 그 뒤에 선 집 줄
-  const LANES = [-12.8, 12.8];       // 길을 잇는 샛길
-  const PLAZA = { x: 0, z: 7.6, r: 3 }; // 마을 가운데 광장
+  // 마을(2026-12-02 넓힘): 100x76m. 굽은 길 셋(동서), 샛길 둘(남북), 북에서 남으로 굽이치는 개울과 다리 셋.
+  // 구역 셋: 서쪽 숲 마을, 가운데 마을(광장, 공원, 이웃), 동쪽 물가 마을. 큰 건물 둘(도서관, 끝판왕 서재)은 맨 뒤 줄에 서서 다른 집을 가리지 않는다.
+  const TOWN = { w: 100, d: 76, road: 1.9 };
+  const ROADS = [ // z = Z + A·sin(x/l + p)
+    { Z: -17, A: 1.1, l: 14, p: 0.5 }, // 북쪽 언덕길(큰 건물 앞)
+    { Z: 2, A: 1.9, l: 11, p: 1.7 },   // 가운데 길
+    { Z: 23, A: 1.5, l: 13, p: -0.8 }, // 남쪽 길
+  ];
+  const roadZ = (k, x) => ROADS[k].Z + ROADS[k].A * Math.sin(x / ROADS[k].l + ROADS[k].p);
+  const roadSlope = (k, x) => (ROADS[k].A / ROADS[k].l) * Math.cos(x / ROADS[k].l + ROADS[k].p);
+  const LANES = [{ X: -35, B: 1.4, m: 7, p: 0.3 }, { X: 41, B: 1.2, m: 8, p: 1.1 }]; // x = X + B·sin(z/m + p), 언덕길에서 남쪽 길까지
+  const laneX = (j, z) => LANES[j].X + LANES[j].B * Math.sin(z / LANES[j].m + LANES[j].p);
+  const STREAM = { X: 23, B: 2.6, m: 9, p: 0.6, half: 1.6 }; // 개울 가운데 x = X + B·sin(z/m + p), 폭의 절반 half
+  const streamX = z => STREAM.X + STREAM.B * Math.sin(z / STREAM.m + STREAM.p);
+  let bridges = []; // { x, z, ang, len, wid }: 길이 개울을 건너는 곳
+  const PLAZA = { x: -2, z: 11.5, r: 3 }; // 마을 가운데 광장
   // 책 읽는 공원: 광장 동쪽, 가운데 길과 남쪽 집 줄 사이. 분수 둘레 긴 의자 네 줄(열두 자리)에 앉아 읽는다.
-  const PARKT = { x: 19.6, z: 8.0, w: 10.4, d: 6.0 };
+  const PARKT = { x: 10.5, z: 11.5, w: 10.4, d: 6.0 };
+  // 집터 스물넷(집 수는 그대로): [줄(0 언덕길, 1 가운데 길, 2 남쪽 길), x, 자리]. 자리: 'library'·'manor' 큰 건물, 0~3 이웃(내 집 포함), 없으면 빈집
+  const PLOTS = [
+    [0, -8, 'library'], [0, 10, 'manor'], [0, -41], [0, -29], [0, 33], [0, 44],
+    [1, -12, 0], [1, -5, 1], [1, 2, 2], [1, 9, 3], [1, -44], [1, -28], [1, -20], [1, 31], [1, 36],
+    [2, -44], [2, -28], [2, -19], [2, -10], [2, 5], [2, 14], [2, 31], [2, 36], [2, 46],
+  ];
+  const district = x => (x < -16 ? 'west' : x > 27 ? 'east' : 'mid'); // 구역
+  let townCull = [], cullAt = 0; // 멀리 있는 것은 그리지 않는다(폰 속도)
   let townSeats = [], townBlocks = [];
   const PARK_READERS = [
     { seat: 'park:1', avatar: 'female-f', sec: 1260, color: '#27324a', who: '이웃' },
@@ -2331,6 +2354,43 @@ function start() {
     dark: new THREE.MeshBasicMaterial({ color: '#4b5563' }),
     petals: ['#f6d04d', '#f08a8a', '#ffffff', '#c9a0e8'].map(c => soft(c, 0.8)),
   };
+
+  // 움직이지 않는 조각들을 재질마다 한 덩어리로 합친다(그리는 횟수를 줄여 폰에서 가볍게).
+  // world: 참이면 조각의 세계 좌표(matrixWorld)로 합친다. maps: 그림 입힌 재질도 합친다(글자판처럼 저마다 그림이 다른 것은 재질이 달라 저절로 따로 남는다)
+  function mergeStatic(meshes, { world = false, maps = false } = {}) {
+    const byMat = new Map(), out = [];
+    meshes.forEach(m => {
+      if (!m.isMesh || Array.isArray(m.material) || (m.material.map && !maps)) { out.push(m); return; }
+      const key = m.material.uuid + (m.castShadow ? '|c' : '');
+      if (!byMat.has(key)) byMat.set(key, []);
+      byMat.get(key).push(m);
+    });
+    byMat.forEach(list => {
+      if (list.length < 2) { out.push(...list); return; }
+      const geos = list.map(m => {
+        let mx = m.matrixWorld;
+        if (!world) { m.updateMatrix(); mx = m.matrix; }
+        const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        g.applyMatrix4(mx);
+        g.clearGroups();
+        Object.keys(g.attributes).forEach(k => { if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); });
+        if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+        return g;
+      });
+      const merged = mergeGeometries(geos, false);
+      geos.forEach(g => g.dispose());
+      if (!merged) { out.push(...list); return; }
+      merged.computeBoundingBox();
+      const c = merged.boundingBox.getCenter(new THREE.Vector3());
+      merged.translate(-c.x, -c.y, -c.z); // 멀리 있는 것 숨기기가 자리로 재므로 덩어리 가운데에 둔다
+      const mm = new THREE.Mesh(merged, list[0].material);
+      mm.position.copy(c);
+      mm.castShadow = list[0].castShadow;
+      mm.receiveShadow = true;
+      out.push(mm);
+    });
+    return out;
+  }
 
   /* ---------- 마을의 큰 건물 둘: 끝판왕 서재(석조 저택)와 마을 도서관(기둥과 박공, 돔) ---------- */
   const BIG = {
@@ -2436,75 +2496,219 @@ function start() {
         townG.add(post, box(0.24, 0.3, 0.24, BIG.glow, x + dx, 2.55, front + 0.3, false), box(0.3, 0.05, 0.3, parkMats.iron, x + dx, 2.73, front + 0.3, false));
       });
     }
-    add(...parts);
+    add(...mergeStatic(parts));
   }
 
   // 내 집 문 앞 등(읽는 동안 켜진다)
   const myLampMat = new THREE.MeshStandardMaterial({ color: '#fff1cf', emissive: '#ffcf7a', emissiveIntensity: 0.05, roughness: 0.6 });
   let myLampMesh = null;
   const myLamp = myLampMat;
+  // 굽은 띠(길, 개울, 둑): 점들을 따라 폭 w로 깐다. 위를 보는 면
+  function ribbon(pts, w, mat, y) {
+    const pos = [], uv = [], idx = [];
+    let len = 0;
+    pts.forEach((p, i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      const tx = b.x - a.x, tz = b.z - a.z, tl = Math.hypot(tx, tz) || 1;
+      const nx = -tz / tl, nz = tx / tl;
+      if (i) len += Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z);
+      pos.push(p.x + nx * w / 2, y, p.z + nz * w / 2, p.x - nx * w / 2, y, p.z - nz * w / 2);
+      uv.push(0, len / w, 1, len / w);
+      if (i) { const k = i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat);
+    m.receiveShadow = true;
+    m.userData.keep = true;
+    return m;
+  }
+  // 같은 모델 여럿을 한 번에 그린다(InstancedMesh). list: [모델, 높이, x, y, z, 돌림]. 모델이 없는 것은 돌려준다
+  function instModels(parent, list) {
+    const byKey = new Map(), missing = [];
+    list.forEach(it => { if (!byKey.has(it[0])) byKey.set(it[0], []); byKey.get(it[0]).push(it); });
+    const tmp = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    byKey.forEach((items, key) => {
+      const proto = fitted(key, { h: 1 });
+      if (!proto) { missing.push(...items); return; }
+      proto.updateMatrixWorld(true);
+      proto.traverse(src => {
+        if (!src.isMesh) return;
+        const im = new THREE.InstancedMesh(src.geometry, src.material, items.length);
+        items.forEach(([, h, x, y, z, ry, by], i) => {
+          const k = by === 'w' ? h / proto.userData.size[0] : h; // 'w'면 h는 너비
+          tmp.compose(p.set(x, y, z), q.setFromAxisAngle(up, ry), sc.set(k, k, k)).multiply(src.matrixWorld);
+          im.setMatrixAt(i, tmp);
+        });
+        im.castShadow = true;
+        im.receiveShadow = true;
+        im.userData.keep = true;
+        im.computeBoundingSphere();
+        parent.add(im);
+      });
+    });
+    return missing;
+  }
+  // 흐르는 개울 물 무늬
+  let streamTex = null;
+  function streamMat() {
+    if (!streamTex) {
+      const cv = document.createElement('canvas');
+      cv.width = 64; cv.height = 256;
+      const g = cv.getContext('2d');
+      g.fillStyle = '#4f8fb3'; g.fillRect(0, 0, 64, 256);
+      const r = seeded(77);
+      for (let i = 0; i < 46; i++) { g.fillStyle = `rgba(255,255,255,${0.08 + r() * 0.16})`; g.fillRect(r() * 64, r() * 256, 4 + r() * 18, 2 + r() * 3); }
+      streamTex = new THREE.CanvasTexture(cv);
+      streamTex.colorSpace = THREE.SRGBColorSpace;
+      streamTex.wrapS = streamTex.wrapT = THREE.RepeatWrapping;
+      streamTex.repeat.set(1, 0.5);
+    }
+    if (!TM.stream) TM.stream = new THREE.MeshStandardMaterial({ map: streamTex, roughness: 0.3, metalness: 0.05, envMapIntensity: envI }); // TM에 넣어 낮밤 빛을 같이 받는다
+    return TM.stream;
+  }
+  const inStream = (x, z) => Math.abs(x - streamX(z)) < STREAM.half + 0.25;
+  const onBridge = (x, z) => bridges.some(b => {
+    const dx = x - b.x, dz = z - b.z, c = Math.cos(b.ang), s = Math.sin(b.ang);
+    return Math.abs(dx * c + dz * s) < b.len / 2 && Math.abs(-dx * s + dz * c) < b.wid / 2 - 0.25;
+  });
+  // 마을에서 그 자리로: 개울 건너편이면 가까운 다리로 건넌다
+  function townGo(x, z, pick) {
+    const side = (px, pz) => Math.sign(px - streamX(pz));
+    const run = Math.hypot(x - me.x, z - me.z) > 7;
+    if (side(me.x, me.z) === side(x, z) || !bridges.length) { me.goal = { x, z, pick, run }; me.route = null; return; }
+    const b = bridges.reduce((a, c) => (Math.abs(c.z - (me.z + z) / 2) < Math.abs(a.z - (me.z + z) / 2) ? c : a));
+    const ex = Math.cos(b.ang) * (b.len / 2 + 0.6), ez = Math.sin(b.ang) * (b.len / 2 + 0.6);
+    const ends = [{ x: b.x - ex, z: b.z - ez }, { x: b.x + ex, z: b.z + ez }];
+    if (side(ends[0].x, ends[0].z) !== side(me.x, me.z)) ends.reverse();
+    me.goal = { ...ends[0], run };
+    me.route = [{ ...ends[1], run }, { x, z, pick, run }];
+  }
+
   function buildTown() {
     themeKit(false);
     waterAnims.length = 0;
     clearGroup(townG);
     townPicks = [];
     houses = [];
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(TOWN.w + 36, TOWN.d + 30), TM.grass); // 걸어 다니는 곳보다 넓게 깔아 가장자리가 안 보이게
+    bridges = [];
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(TOWN.w + 40, TOWN.d + 34), TM.grass); // 걸어 다니는 곳보다 넓게 깔아 가장자리가 안 보이게
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
+    ground.userData.keep = true;
+    TM.grass.map.repeat.set(40, 30);
     townG.add(ground);
     const flat = (w, d, mat, x, z) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
       m.rotation.x = -Math.PI / 2;
-      m.position.set(x, 0.012, z);
+      m.position.set(x, 0.011, z);
       m.receiveShadow = true;
       townG.add(m);
     };
-    ROADS.forEach(z => flat(TOWN.w - 3, 1.9, TM.path, 0, z));
-    LANES.forEach(x => flat(1.5, ROADS[2] - ROADS[0], TM.path, x, (ROADS[0] + ROADS[2]) / 2));
+    const r = seeded(11);
+    const trees = [], flowers = [], bushes = []; // 한 번에 그릴 것
 
-    // 집터: 가운데 줄 한가운데 네 자리에 이웃들(내 집 포함), 나머지는 주인을 기다리는 빈집
-    const named = B.houses;
-    const w = 3.6, d = 3.2, h = 2.2;
-    const xs = [-22.4, -16, -9.6, -3.2, 3.2, 9.6, 16, 22.4];
-    const plots = [];
-    xs.forEach((x, k) => {
-      plots.push({ hs: (k >= 2 ? named[k - 2] : named[6 + k]) || { id: `v-m${k}`, name: '빈집', vacant: true }, x, zc: ROWS_Z[1], road: ROADS[1] });
-      plots.push({ hs: { id: `v-n${k}`, name: '빈집', vacant: true }, x, zc: ROWS_Z[0], road: ROADS[0] });
-      plots.push({ hs: { id: `v-s${k}`, name: '빈집', vacant: true }, x, zc: ROWS_Z[2], road: ROADS[2] });
+    // 길과 샛길(굽은 띠)
+    const X0 = -TOWN.w / 2 + 3, X1 = TOWN.w / 2 - 3;
+    ROADS.forEach((rd, k) => {
+      const pts = [];
+      for (let x = X0; x <= X1 + 0.01; x += 1) pts.push({ x, z: roadZ(k, x) });
+      townG.add(ribbon(pts, TOWN.road, TM.path, 0.012));
     });
-    plots.forEach(({ hs, x, zc, road }, i) => {
-      const front = zc + d / 2;
+    LANES.forEach((ln, j) => {
+      const pts = [];
+      for (let z = roadZ(0, ln.X); z <= roadZ(2, ln.X) + 0.01; z += 1) pts.push({ x: laneX(j, z), z });
+      townG.add(ribbon(pts, 1.5, TM.path, 0.013));
+    });
+    // 개울: 모래 둑, 흐르는 물, 둑의 돌. 길이 지나는 곳마다 나무다리
+    {
+      const pts = [];
+      for (let z = -TOWN.d / 2 - 14; z <= TOWN.d / 2 + 14; z += 1) pts.push({ x: streamX(z), z });
+      const bank = ribbon(pts, STREAM.half * 2 + 1.3, parkMats.sand, 0.007);
+      const water = ribbon(pts, STREAM.half * 2, streamMat(), 0.016);
+      townG.add(bank, water);
+      waterAnims.push(dt => { if (streamTex) streamTex.offset.y = (streamTex.offset.y - dt * 0.18) % 1; });
+      const stones = [];
+      for (let z = -TOWN.d / 2; z < TOWN.d / 2; z += 0.9) [-1, 1].forEach(sd => { if (r() < 0.55) stones.push([streamX(z) + sd * (STREAM.half + 0.2 + r() * 0.3), z + r() * 0.6, 0.12 + r() * 0.16]); });
+      const sm = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 7), TM.stone2, stones.length);
+      const mt = new THREE.Matrix4();
+      stones.forEach(([x, z, s], i) => { mt.compose(new THREE.Vector3(x, s * 0.25, z), new THREE.Quaternion(), new THREE.Vector3(s, s * 0.55, s)); sm.setMatrixAt(i, mt); });
+      sm.receiveShadow = true; sm.userData.keep = true;
+      sm.computeBoundingSphere();
+      townG.add(sm);
+      ROADS.forEach((rd, k) => {
+        let x = STREAM.X, z = 0;
+        for (let i = 0; i < 8; i++) { z = roadZ(k, x); x = streamX(z); }
+        const ang = Math.atan(roadSlope(k, x)), len = STREAM.half * 2 + 2.6, wid = 2.4;
+        bridges.push({ x, z, ang, len, wid });
+        const g = new THREE.Group();
+        g.position.set(x, 0, z);
+        g.rotation.y = -ang;
+        g.add(box(len, 0.1, wid, M.woodDark, 0, 0.05, 0)); // 바닥판 윗면 0.1
+        for (let u = -len / 2 + 0.25; u < len / 2; u += 0.45) g.add(box(0.04, 0.012, wid - 0.1, M.wood, u, 0.104, 0, false));
+        [-1, 1].forEach(sd => {
+          g.add(box(len, 0.07, 0.08, M.wood, 0, 0.82, sd * (wid / 2 - 0.05)));
+          for (let u = -len / 2 + 0.1; u <= len / 2; u += len / 4 - 0.05) g.add(box(0.1, 0.82, 0.1, M.woodDark, u, 0.41, sd * (wid / 2 - 0.05)));
+        });
+        townG.add(g);
+      });
+    }
+
+    // 집터: 큰 건물 둘은 맨 뒤 줄, 이웃(내 집 포함)은 가운데 길 가운데, 나머지는 주인을 기다리는 빈집
+    const named = B.houses;
+    const small = named.filter(h => h.id !== 'n4' && h.id !== 'n5');
+    const w = 3.6, d = 3.2, h = 2.2;
+    const tintOf = { west: '#e6efd6', mid: '#ffffff', east: '#dbe8f6' }; // 구역마다 집 색을 조금씩
+    const fences = []; // 숲 마을 앞마당 울타리(한 번에 그린다)
+    const planters = []; // 집 앞 화분(한 번에 그린다)
+    PLOTS.forEach(([k, x, slot], i) => {
+      const big = slot === 'library' || slot === 'manor' ? slot : null;
+      const hs = big ? named.find(n => n.id === (big === 'library' ? 'n5' : 'n4')) || { id: `v-${i}`, name: '빈집', vacant: true }
+        : typeof slot === 'number' ? small[slot] || { id: `v-${i}`, name: '빈집', vacant: true } : { id: `v-${i}`, name: '빈집', vacant: true };
+      const road = roadZ(k, x);
+      const front = road - (big ? 3.3 : 2.6);
       const tag = { kind: 'house', id: hs.id };
       const parts = [[hs.name, 700, hs.vacant ? '#7d766a' : INK]];
       if (hs.mine) parts.push(['내 집', 500, '#5d564c']);
       else if (hs.vacant) parts.push(['주인을 기다려', 500, '#7d766a']);
       else if (!hs.open) parts.push(['나만 보기', 700, STAMP]);
-      const big = hs.id === 'n4' ? 'manor' : hs.id === 'n5' ? 'library' : null; // 큰 건물 둘은 코드로 짓는다
+      const zc = front - d / 2;
       const hm = big ? null : fitted(['houseA', 'houseB', 'houseC', 'houseD', 'houseE'][i % 5], { w });
       if (big) bigHouse(big, hs, x, front, tag);
       else if (hm) {
-        // 받아 온 집. 색은 그림 석 장을 돌려 가며 입힌다. 문패는 길가 팻말로 세운다.
+        // 받아 온 집. 색은 그림 석 장을 돌려 가며 입히고, 구역마다 조금 물들인다. 문패는 길가 팻말로 세운다.
         hm.position.set(x, 0, front - hm.userData.size[2] / 2);
         hm.rotation.y = HOUSE_TURN;
-        const own = [];
+        hm.updateMatrixWorld(true);
+        const own = new Map(), pieces = [];
         hm.traverse(o => {
           if (!o.isMesh) return;
-          const m = o.material.clone();
-          m.map = houseSkins[i % houseSkins.length];
-          own.push(m);
-          o.material = m;
-          o.userData = { ...tag };
-          townPicks.push(o);
+          if (!own.has(o.material.uuid)) {
+            const m = o.material.clone();
+            m.map = houseSkins[i % houseSkins.length];
+            m.color.set(tintOf[district(x)]);
+            own.set(o.material.uuid, m);
+          }
+          o.material = own.get(o.material.uuid);
+          pieces.push(o);
         });
-        hm.userData.own = own;
+        const solid = mergeStatic(pieces, { world: true, maps: true });
+        solid.forEach((o, j) => {
+          if (o.parent) { o.updateMatrixWorld(true); o.matrixWorld.decompose(o.position, o.quaternion, o.scale); o.removeFromParent(); } // 못 합친 조각은 세계 자리로 옮겨 낸다
+          o.castShadow = true; o.receiveShadow = true;
+          o.userData = { ...tag, ...(j === 0 ? { own: [...own.values()] } : {}) };
+          townPicks.push(o);
+          townG.add(o);
+        });
         const plate = sign(parts, 1.3, 0.24);
         plate.position.set(x - 1.25, 1.02, front + 1.0);
         plate.userData = { ...plate.userData, ...tag };
-        townG.add(hm, plate, box(0.07, 0.95, 0.07, M.wood, x - 1.25, 0.475, front + 0.96));
+        townG.add(plate, box(0.07, 0.95, 0.07, M.wood, x - 1.25, 0.475, front + 0.96));
         townPicks.push(plate);
-        put(townG, 'planter', { w: 0.62 }, x - 0.85, 0, front + 0.28);
-        put(townG, 'planter', { w: 0.62 }, x + 0.85, 0, front + 0.28);
+        planters.push(['planter', 0.62, x - 0.85, 0, front + 0.28, 0, 'w'], ['planter', 0.62, x + 0.85, 0, front + 0.28, 0, 'w']);
       } else {
         const paint = B.PAINTS.find(p => p.id === hs.paint) || B.PAINTS[0];
         const wallMat = soft(paint.wall, 0.95);
@@ -2520,22 +2724,18 @@ function start() {
         roof.userData = tag;
         const door = box(0.8, 1.3, 0.07, M.wood, x, 0.65, front + 0.03);
         door.userData = tag;
-        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), M.metal);
-        knob.position.set(x + 0.27, 0.65, front + 0.08);
         const plate = sign(parts, 1.8, 0.3);
         plate.position.set(x, 1.72, front + 0.05);
         plate.userData = { ...plate.userData, ...tag };
-        townG.add(body, roof, door, knob, plate, box(0.42, 0.9, 0.42, TM.brick, x + 0.95, h + 0.75, zc - 0.5));
-        [-1.1, 1.1].forEach(dx => {
-          townG.add(box(0.78, 0.68, 0.05, M.white, x + dx, 1.3, front + 0.02, false));
-          const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.52), hs.open ? TM.glass : TM.dark);
-          pane.position.set(x + dx, 1.3, front + 0.05);
-          townG.add(pane);
-        });
+        townG.add(body, roof, door, plate);
         townPicks.push(body, roof, door, plate);
       }
       if (big !== 'library') townG.add(box(0.08, 0.7, 0.08, M.white, x + (big ? 2.2 : 1.4), 0.35, front + 1.05), box(0.34, 0.22, 0.24, TM.red, x + (big ? 2.2 : 1.4), 0.8, front + 1.05));
-      flat(big === 'library' ? 2.4 : 1.1, road - front - 0.2, TM.path, x, (front + road) / 2);
+      flat(big === 'library' ? 2.4 : 1.1, road - front - 0.4, TM.path, x, (front + road - 0.4) / 2);
+      if (district(x) === 'west' && !big) { // 숲 마을: 앞마당 나무 울타리
+        const fz = front + 1.55;
+        [[-1.9, -0.75], [0.75, 1.9]].forEach(([a, b]) => { fences.push([x + (a + b) / 2, 0.42, fz, b - a, 0.06, 0.05], [x + (a + b) / 2, 0.22, fz, b - a, 0.06, 0.05]); for (let u = a; u <= b + 0.01; u += 0.38) fences.push([x + u, 0.28, fz, 0.07, 0.56, 0.07]); });
+      }
       if (hs.mine) { // 내 집: 앞마당 나무가 읽은 시간만큼 자라고(10시간마다 조금씩, 50시간이면 다 큼), 문 앞 등은 읽는 동안 켜진다
         const hrs = (B.totalSec || 0) / 3600, grow = Math.min(1, hrs / 50);
         put(townG, 'tree2', { h: 0.9 + grow * 2.6 }, x + 2.3, 0, front + 0.7, 0.6);
@@ -2548,6 +2748,7 @@ function start() {
       houses.push({ id: hs.id, name: hs.name, vacant: !!hs.vacant, doorX: x, doorZ: front, road, box: [x - bw / 2 - 0.28, x + bw / 2 + 0.28, front - bd - 0.28, front + 0.28] });
     });
 
+    if (fences.length) { const fm = instBoxes(fences, M.wood); fm.userData.keep = true; townG.add(fm); }
     // 마을 가운데 광장: 돌바닥, 게시판, 긴 의자, 등. 게시판에 글이 실제로 오가는 건 서버가 붙은 뒤다.
     const stone = new THREE.Mesh(new THREE.CylinderGeometry(PLAZA.r, PLAZA.r, 0.05, 48), TM.stone);
     stone.position.set(PLAZA.x, 0.025, PLAZA.z);
@@ -2556,8 +2757,9 @@ function start() {
     ring.position.set(PLAZA.x, 0.03, PLAZA.z);
     ring.receiveShadow = true;
     townG.add(stone, ring);
-    flat(1.5, PLAZA.z - PLAZA.r - TOWN.road + 0.6, TM.path, PLAZA.x, (TOWN.road + PLAZA.z - PLAZA.r) / 2);
-    flat(1.5, ROADS[2] - PLAZA.z - PLAZA.r + 0.6, TM.path, PLAZA.x, (ROADS[2] + PLAZA.z + PLAZA.r) / 2); // 광장에서 남쪽 길로
+    const r1 = roadZ(1, PLAZA.x) + 0.9, r2 = roadZ(2, PLAZA.x) - 0.9;
+    flat(1.5, PLAZA.z - PLAZA.r - r1 + 0.3, TM.path, PLAZA.x, (r1 + PLAZA.z - PLAZA.r) / 2);
+    flat(1.5, r2 - PLAZA.z - PLAZA.r + 0.3, TM.path, PLAZA.x, (r2 + PLAZA.z + PLAZA.r) / 2); // 광장에서 남쪽 길로
     const bz = PLAZA.z - PLAZA.r + 0.7; // 게시판은 광장 뒤쪽에서 앞을 본다
     const boardTag = { kind: 'board' };
     const panel = box(1.9, 1.05, 0.07, M.wood, PLAZA.x, 1.25, bz);
@@ -2580,36 +2782,25 @@ function start() {
       lampBall.position.set(PLAZA.x + sx * 2.5, 2.4, PLAZA.z - 1.6);
       townG.add(post, lampBall);
     });
+    // 구역 팻말: 가운데 길에서 숲 마을, 물가 마을로 들어서는 곳
+    [[-16.5, '← 숲 마을'], [28.5, '물가 마을 →']].forEach(([x, t]) => {
+      const sg = sign([[t, 700, INK]], 1.4, 0.26);
+      const z = roadZ(1, x) + 1.5;
+      sg.position.set(x, 1.1, z);
+      townG.add(sg, box(0.08, 1.05, 0.08, M.wood, x, 0.52, z - 0.04));
+    });
 
-    // 둥근 나무, 덤불, 꽃
-    const r = seeded(11);
-    const ball = (rad, mat, x, y, z, sy = 1) => {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(rad, 18, 14), mat);
-      m.scale.y = sy;
-      m.position.set(x, y, z);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      townG.add(m);
-    };
-    const tree = (x, z, k) => {
-      if (put(townG, ['tree1', 'tree2', 'tree3', 'tree4'][Math.floor(r() * 4)], { h: 2.6 * k }, x, 0, z, r() * 6.28)) return;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * k, 0.17 * k, 0.9 * k, 12), TM.trunk);
-      trunk.position.set(x, 0.45 * k, z);
-      trunk.castShadow = true;
-      townG.add(trunk);
-      ball(0.85 * k, r() > 0.5 ? TM.leaf : TM.leaf2, x, 1.45 * k, z, 0.92);
-    };
-    for (let x = -TOWN.w / 2 + 1.4; x < TOWN.w / 2 - 1; x += 2.5) tree(x + r() * 0.8, -TOWN.d / 2 + 1.5 + r() * 1.3, 0.9 + r() * 0.5);
-    for (let z = -19; z < TOWN.d / 2 - 2; z += 4.4) { tree(-TOWN.w / 2 + 1.5 + r() * 0.6, z + r(), 1 + r() * 0.3); tree(TOWN.w / 2 - 1.5 - r() * 0.6, z + r(), 1 + r() * 0.3); }
-    for (let x = -TOWN.w / 2 + 3; x < TOWN.w / 2 - 2; x += 3.4) tree(x + r(), TOWN.d / 2 - 1.2 - r() * 0.8, 0.9 + r() * 0.5); // 남쪽 끝
-    // 걸어 다니는 데를 막지 않는 자리인가(길, 샛길, 문 앞, 광장, 집을 피한다)
-    const open = (x, z, pad) => !ROADS.some(rz => Math.abs(z - rz) < 0.95 + pad)
-      && !LANES.some(lx => Math.abs(x - lx) < 0.75 + pad)
+    // 걸어 다니는 데를 막지 않는 자리인가(길, 샛길, 개울, 문 앞, 광장, 공원, 집을 피한다)
+    const open = (x, z, pad) => !ROADS.some((rd, k) => Math.abs(z - roadZ(k, x)) < 0.95 + pad)
+      && !LANES.some((ln, j) => Math.abs(x - laneX(j, z)) < 0.75 + pad && z > roadZ(0, ln.X) - 1 && z < roadZ(2, ln.X) + 1)
+      && Math.abs(x - streamX(z)) > STREAM.half + 0.7 + pad
       && !(Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.r + 0.3 + pad)
-      && !(Math.abs(x - PLAZA.x) < 0.75 + pad && z > TOWN.road && z < ROADS[2])
+      && !(Math.abs(x - PLAZA.x) < 0.75 + pad && z > roadZ(1, PLAZA.x) && z < roadZ(2, PLAZA.x))
       && !(Math.abs(x - PARKT.x) < PARKT.w / 2 + pad && Math.abs(z - PARKT.z) < PARKT.d / 2 + pad)
       && !houses.some(hs => (x > hs.box[0] - pad && x < hs.box[1] + pad && z > hs.box[2] - pad && z < hs.box[3] + pad)
         || (Math.abs(x - hs.doorX) < 0.55 + pad && z > hs.doorZ - 0.2 && z < hs.road));
+    const treeKeys = ['tree1', 'tree2', 'tree3', 'tree4'];
+    const tree = (x, z, k) => trees.push([treeKeys[Math.floor(r() * 4)], 2.6 * k, x, 0, z, r() * 6.28]);
     // 책 읽는 공원: 모래 마당, 분수, 긴 의자 네 줄, 가로등, 꽃, 모퉁이 나무, 팻말, 가운데 길에서 들어오는 길
     {
       const { x: cx, z: cz } = PARKT;
@@ -2620,7 +2811,8 @@ function start() {
       yard.position.set(cx, 0.012, cz);
       yard.receiveShadow = true;
       townG.add(yard);
-      flat(1.4, cz - 2.5 - (ROADS[1] + 0.95) + 0.2, TM.path, cx, (cz - 2.5 + ROADS[1] + 0.95) / 2);
+      const rz = roadZ(1, cx) + 0.95;
+      flat(1.4, cz - 2.5 - rz + 0.2, TM.path, cx, (cz - 2.5 + rz) / 2);
       fountain(townG, cx, cz);
       let k = 0;
       [[0, -3.15, 0], [-3.5, 0, Math.PI / 2], [3.5, 0, -Math.PI / 2], [0, 3.15, Math.PI]].forEach(([dx, dz, ry]) => {
@@ -2644,43 +2836,85 @@ function start() {
       });
       for (let i = 0; i < 22; i++) {
         const a = (i / 22) * Math.PI * 2 + r() * 0.2, rr = 1.35 + r() * 0.15;
-        put(townG, ['flowerR', 'flowerY', 'flowerP'][i % 3], { h: 0.3 }, cx + Math.cos(a) * rr, 0.012, cz + Math.sin(a) * rr, r() * 6);
+        flowers.push([['flowerR', 'flowerY', 'flowerP'][i % 3], 0.3, cx + Math.cos(a) * rr, 0.012, cz + Math.sin(a) * rr, r() * 6]);
       }
       [[-4.7, -2.6], [4.7, -2.6], [-4.7, 2.6], [4.7, 2.6]].forEach(([dx, dz]) => tree(cx + dx, cz + dz, 1.1 + r() * 0.3));
       const ps = sign([['책 읽는 공원', 700, INK]], 1.4, 0.26);
-      ps.position.set(cx - 1.4, 1.0, ROADS[1] + 1.35);
-      townG.add(ps, box(0.07, 0.95, 0.07, M.wood, cx - 1.4, 0.475, ROADS[1] + 1.31));
+      ps.position.set(cx - 1.4, 1.0, roadZ(1, cx - 1.4) + 1.35);
+      townG.add(ps, box(0.07, 0.95, 0.07, M.wood, cx - 1.4, 0.475, roadZ(1, cx - 1.4) + 1.31));
     }
-    // 집 사이사이의 덤불
-    ROWS_Z.forEach(zc => {
-      const front = zc + d / 2;
-      for (let k = 0; k < xs.length - 1; k++) {
-        const x = xs[k] + 3.2;
-        if (!open(x, front - 0.4, 0.5)) continue;
-        if (!put(townG, 'bushL', { h: 0.75 }, x - 0.4, 0, front - 0.5, r() * 6.28)) ball(0.5, TM.leaf2, x - 0.4, 0.32, front - 0.5, 0.7);
-        if (!put(townG, 'bush', { h: 0.5 }, x + 0.45, 0, front - 0.1, r() * 6.28)) ball(0.42, TM.leaf, x + 0.45, 0.28, front - 0.2, 0.7);
-      }
+
+    // 나무: 마을 가장자리를 두르고, 숲 마을은 빽빽하게, 나머지는 띄엄띄엄
+    for (let x = -TOWN.w / 2 + 1.4; x < TOWN.w / 2 - 1; x += 2.6) { tree(x + r() * 0.8, -TOWN.d / 2 + 1.6 + r() * 1.4, 0.9 + r() * 0.5); tree(x + r() * 0.8, TOWN.d / 2 - 1.2 - r() * 0.8, 0.9 + r() * 0.5); }
+    for (let z = -TOWN.d / 2 + 4; z < TOWN.d / 2 - 2; z += 4.2) { tree(-TOWN.w / 2 + 1.5 + r() * 0.6, z + r(), 1 + r() * 0.3); tree(TOWN.w / 2 - 1.5 - r() * 0.6, z + r(), 1 + r() * 0.3); }
+    for (let i = 0; i < 70; i++) { const x = -TOWN.w / 2 + 3 + r() * 31, z = -TOWN.d / 2 + 3 + r() * (TOWN.d - 6); if (open(x, z, 1.0)) tree(x, z, 0.9 + r() * 0.6); } // 숲 마을
+    for (let i = 0; i < 40; i++) { const x = -16 + r() * (TOWN.w / 2 + 13), z = -TOWN.d / 2 + 3 + r() * (TOWN.d - 6); if (open(x, z, 1.2)) tree(x, z, 0.85 + r() * 0.5); }
+    // 물가 마을: 개울 둑의 갈대
+    const reeds = [];
+    for (let z = -TOWN.d / 2 + 2; z < TOWN.d / 2 - 2; z += 0.35) {
+      if (r() < 0.45 || bridges.some(b => Math.abs(z - b.z) < 2)) continue;
+      const x = streamX(z) + STREAM.half + 0.25 + r() * 0.4, hh = 0.5 + r() * 0.5;
+      reeds.push([x, hh / 2, z, 0.035, hh, 0.035]);
+    }
+    if (reeds.length) { const rm = instBoxes(reeds, parkMats.hedge); rm.userData.keep = true; townG.add(rm); }
+    // 집 사이사이의 덤불, 길가의 꽃
+    houses.forEach(hs => {
+      [-1, 1].forEach(sd => {
+        const x = hs.doorX + sd * 2.9, z = hs.doorZ - 0.5;
+        if (open(x, z, 0.2)) bushes.push([r() > 0.5 ? 'bushL' : 'bush', 0.55 + r() * 0.25, x, 0, z, r() * 6.28]);
+      });
     });
-    // 빈 풀밭 여기저기의 나무
-    for (let i = 0; i < 26; i++) {
-      const x = (r() - 0.5) * (TOWN.w - 8), z = -19 + r() * 39;
-      if (open(x, z, 1.1)) tree(x, z, 0.85 + r() * 0.5);
-    }
-    for (let i = 0; i < 130; i++) {
-      const x = (r() - 0.5) * (TOWN.w - 5);
-      const z = ROADS[i % 3] + (r() > 0.5 ? 1.3 + r() * 1.6 : -1.3 - r() * 0.7);
+    for (let i = 0; i < 260; i++) {
+      const k = i % 3, x = (r() - 0.5) * (TOWN.w - 6);
+      const z = roadZ(k, x) + (r() > 0.5 ? 1.3 + r() * 1.4 : -1.3 - r() * 0.6);
       if (!open(x, z, 0.15)) continue; // 길과 문 앞, 광장은 비운다
-      if (!put(townG, ['flowerR', 'flowerY', 'flowerP'][i % 3], { h: 0.34 }, x, 0, z, r() * 6.28)) ball(0.07, TM.petals[i % 4], x, 0.09, z);
+      flowers.push([district(x) === 'east' ? 'flowerP' : ['flowerR', 'flowerY', 'flowerP'][i % 3], 0.34, x, 0, z, r() * 6.28]);
     }
+    // 한 번에 그린다. 모델이 없으면 둥근 나무와 꽃잎 공으로
+    const ball = (rad, mat, x, y, z, sy = 1) => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(rad, 14, 10), mat);
+      m.scale.y = sy;
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      townG.add(m);
+    };
+    instModels(townG, trees).forEach(([, hh, x, , z]) => {
+      const k = hh / 2.6;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * k, 0.17 * k, 0.9 * k, 10), TM.trunk);
+      trunk.position.set(x, 0.45 * k, z);
+      townG.add(trunk);
+      ball(0.85 * k, TM.leaf, x, 1.45 * k, z, 0.92);
+    });
+    instModels(townG, bushes).forEach(([, hh, x, , z]) => ball(hh * 0.6, TM.leaf2, x, hh * 0.4, z, 0.7));
+    instModels(townG, flowers).forEach(([, , x, , z], i) => ball(0.07, TM.petals[i % 4], x, 0.09, z));
+    instModels(townG, planters);
+    townCull = townG.children.filter(o => !o.userData.keep);
+    cullAt = 0;
   }
 
-  function townSun() {
-    sun.position.set(-16, 30, 16);
-    sun.target.position.set(0, 0, 0);
+  // 마을 해: 그림자는 캐릭터 둘레만(넓은 마을 전체를 그림자에 담으면 흐려지고 느리다). 4m 넘게 움직이면 따라간다
+  let sunAt = null;
+  function townSun(force) {
+    const cx = Math.round(me.x / 4) * 4, cz = Math.round(me.z / 4) * 4;
+    if (!force && sunAt && sunAt.x === cx && sunAt.z === cz) return;
+    sunAt = { x: cx, z: cz };
+    sun.position.set(cx - 16, 30, cz + 16);
+    sun.target.position.set(cx, 0, cz);
+    sun.target.updateMatrixWorld();
     const sc = sun.shadow.camera;
-    sc.left = -36; sc.right = 36; sc.top = 36; sc.bottom = -36;
-    sc.near = 0.5; sc.far = 110;
+    sc.left = -30; sc.right = 30; sc.top = 30; sc.bottom = -30;
+    sc.near = 0.5; sc.far = 90;
     sc.updateProjectionMatrix();
+  }
+  // 멀리 있는 것은 숨긴다(0.25초마다). 보이는 넓이는 카메라 거리에 맞춘다
+  function cullTown(now) {
+    if (now - cullAt < 250) return;
+    cullAt = now;
+    const dist = camera.position.y / Math.sin(TILT);
+    const R = dist * 1.5 + 10, R2 = R * R;
+    townCull.forEach(o => { const dx = o.position.x - me.x, dz = o.position.z - me.z; o.visible = dx * dx + dz * dz < R2; });
+    if (scene.fog) { scene.fog.near = dist * 1.2 + 14; scene.fog.far = dist * 1.2 + 14 + R; }
+    townSun(false);
   }
 
   /* ---------- 빛: 기기의 시계를 따른다 ---------- */
@@ -2708,6 +2942,7 @@ function start() {
     const sunCol = tint('#fff1dc', '#ffae6b', warm);
     if (place === 'town' || isPark()) {
       scene.background = tint(tint('#101826', '#bfe3f2', k), '#f3b98c', warm * 0.75);
+      if (scene.fog) scene.fog.color.copy(scene.background);
       parkMats.lantern.emissiveIntensity = mix(1.6, 0.2, k);
       BIG.glow.emissiveIntensity = mix(1.3, 0.3, k);
       hemi.color.copy(tint('#6f86b8', '#eef7ff', k));
@@ -3233,18 +3468,18 @@ function start() {
         const pt = ray.ray.intersectPlane(floorPlane, new THREE.Vector3());
         const [x0, x1, z0, z1] = bounds();
         if (pt && pt.x > x0 - 1.5 && pt.x < x1 + 1.5 && pt.z > z0 - 3 && pt.z < z1 + 1.5) {
-          if (place === 'town') me.goal = { x: clamp(x0, pt.x, x1), z: clamp(z0, pt.z, z1) };
+          if (place === 'town') townGo(clamp(x0, pt.x, x1), clamp(z0, pt.z, z1));
           else goRoute([{ x: clamp(x0, pt.x, x1), z: clamp(z0, pt.z, z1) }]); // 방 안은 가구를 돌아서 간다
         }
       }
       return;
     }
     const u = o.userData;
-    if (u.kind === 'board') me.goal = { x: PLAZA.x, z: PLAZA.z - PLAZA.r + 1.6, pick: { kind: 'board' } }; // 게시판 앞으로 걸어간다
+    if (u.kind === 'board') townGo(PLAZA.x, PLAZA.z - PLAZA.r + 1.6, { kind: 'board' }); // 게시판 앞으로 걸어간다
     else if (u.kind === 'house') {
       // 그 집 문 앞까지 걸어가서 들어간다
       const hs = houses.find(hs => hs.id === u.id);
-      if (hs) me.goal = { x: hs.doorX, z: hs.doorZ + 0.3, pick: { kind: 'house', id: hs.id } };
+      if (hs) townGo(hs.doorX, hs.doorZ + 0.3, { kind: 'house', id: hs.id });
     }
     else if (u.kind === 'door') {
       if (third() && !focus) me.goal = { x: L.W / 2 - 0.45, z: L.doorZ, pick: { kind: 'door' } };
@@ -3268,7 +3503,7 @@ function start() {
   const pts = new Map();   // 화면에 닿아 있는 손가락(또는 마우스)
   let pinch = null;        // 두 손가락으로 벌리고 오므리는 중
   let moving = null;       // 가구 옮기기에서 끌고 있는 가구
-  const ZOOM_RANGE = { in: [1, 4], town: [0.3, 2.5] }; // 마을은 더 멀리 빼서 큰 건물이 한눈에 들어오게
+  const ZOOM_RANGE = { in: [1, 4], town: [0.22, 2.5] }; // 마을은 더 멀리 빼서 큰 건물이 한눈에 들어오게
   const span = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   const aim = e => {
     const r = canvas.getBoundingClientRect();
@@ -3424,6 +3659,7 @@ function start() {
       act();
       return;
     }
+    if (k === 'shift') { keys.add('shift'); return; }
     if (focus && ARROW[k]) { e.preventDefault(); stepSel(k); return; }
     if (!MOVE[k] && !ARROW[k]) return;
     e.preventDefault();
@@ -3900,7 +4136,9 @@ function start() {
     if (!me.moving) return;
     const bx = me.x, bz = me.z;
     const [x0, x1, z0, z1] = bounds();
-    const speed = place === 'town' ? 3 : 2.4;
+    const run = keys.has('shift') || Math.hypot(joy.x, joy.y) > 0.92 || !!(me.goal && me.goal.run); // 달리기: Shift, 손잡이 끝까지, 마을에서 먼 데를 누르면
+    me.running = run;
+    const speed = place === 'town' ? (run ? 6.4 : 3) : run ? 3.6 : 2.4;
     me.x = clamp(x0, me.x + vx * speed * dt, x1);
     me.z = clamp(z0, me.z + vz * speed * dt, z1);
     // 네모 안에 들어갔으면 가장 가까운 변으로 밀어낸다. 밀려난 변의 번호를 돌려준다(없으면 -1).
@@ -3917,6 +4155,9 @@ function start() {
         if (pushOut(hs.box) === 3 && Math.abs(me.x - hs.doorX) < 0.45 && vz < -0.3) gate({ kind: 'house', id: hs.id });
       });
       townBlocks.forEach(b => pushOut(b)); // 공원 분수와 긴 의자
+      // 개울은 다리로만 건넌다
+      const wet = (x, z) => inStream(x, z) && !onBridge(x, z);
+      if (wet(me.x, me.z)) { if (!wet(me.x, bz)) me.z = bz; else if (!wet(bx, me.z)) me.x = bx; else { me.x = bx; me.z = bz; } }
     } else {
       // 끝판왕 서재: 계단 아래 입구로 걸어 들어가면 오르고, 2층에서는 난간 안쪽 길로만 걷는다
       const dk = isLib() ? libDeck() : null;
@@ -4025,7 +4266,10 @@ function start() {
         sitW = acts.sit ? sitW + ((cine ? cine.sit : seat ? 1 : 0) - sitW) * Math.min(1, dt * (cine ? 16 : 8)) : 0;
         holdW += ((cine ? cine.hold : seat ? seat.hold : 0) - holdW) * Math.min(1, dt * 10);
         const hw = acts.armsHold ? holdW : 0;
-        acts.walk.setEffectiveWeight(walkW * (1 - sitW));
+        runW += ((me.running && me.moving && !tween && !cine ? 1 : 0) - runW) * Math.min(1, dt * 8);
+        const rw = acts.run ? runW : 0;
+        acts.walk.setEffectiveWeight(walkW * (1 - sitW) * (1 - rw));
+        if (acts.run) acts.run.setEffectiveWeight(walkW * (1 - sitW) * rw);
         acts.idle.setEffectiveWeight((1 - walkW) * (1 - sitW));
         if (acts.sit) {
           acts.sit.setEffectiveWeight(sitW);
@@ -4048,7 +4292,8 @@ function start() {
       if (lightTick > 10) { lightTick = 0; if (lightNow() !== lightKey) applyLight(); }
 
       if (isLib()) floorLight.intensity = 7 + Math.sin(now * 0.011) * 0.9 + Math.sin(now * 0.029 + 1.3) * 0.6; // 벽난로 불이 일렁인다
-      waterAnims.forEach(f => f(Math.min(dt, 0.1))); // 분수 물
+      waterAnims.forEach(f => f(Math.min(dt, 0.1))); // 분수 물, 개울
+      if (place === 'town') cullTown(now);
       if (myLamp) myLamp.emissiveIntensity = B.readSec != null ? 1.6 : 0.05; // 읽는 중이면 내 집 문 앞 등이 켜진다
       if (clock) {
         const d = new Date();
@@ -4178,6 +4423,8 @@ function start() {
       townG.visible = true;
       const hs = houses.find(h => h.id === from) || houses[0];
       me.x = hs.doorX; me.z = hs.doorZ + 1.1; me.face = 0; me.goal = null; ground();
+      townSun(true);
+      scene.fog = new THREE.Fog(scene.background, 40, 90); // 먼 데는 하늘빛으로 흐리게(cullTown이 거리를 맞춘다)
       gateAt = performance.now();
       resetHint();
       applyView(false);
@@ -4185,6 +4432,7 @@ function start() {
     // 집 안으로 들어선다(내 집이든 남의 집이든). 이어서 sync가 그 집을 그린다.
     enter: () => {
       place = 'in';
+      scene.fog = null;
       seated = false;
       tween = null;
       townG.visible = false;
@@ -4231,6 +4479,8 @@ function start() {
     },
     peek: () => ({ books: bookMeshes.size, picks: picks.length, focus, view, place, houses: houses.length, W: L && L.W, me: [+me.x.toFixed(2), +me.z.toFixed(2)], cam: camera.position.toArray().map(v => +v.toFixed(2)), dir: new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).toArray().map(v => +v.toFixed(2)), near: near && near.label }),
     walkTo: (x, z) => { me.goal = { x, z }; me.route = null; }, // 확인용: 그 자리로 걸어간다
+    go: (x, z) => (place === 'town' ? townGo(x, z) : goRoute([{ x, z }])), // 확인용: 누른 것처럼(가구·개울을 돌아서)
+    stats: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geo: renderer.info.memory.geometries, tex: renderer.info.memory.textures, shown: townCull.filter(o => o.visible).length, all: townCull.length }), // 확인용: 그리는 양
   };
 
   modelsReady.then(() => {
