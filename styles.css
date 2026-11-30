@@ -718,6 +718,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .page__rate-l { font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .page__rate[hidden] { display: none; }
 .page__stand { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+.build { margin-top: 10px; font-size: 11px; color: var(--ink-3, #8a8478); text-align: right; }
+/* 오류 글자: 장면 중에도 보이게 hud 밖에 둔다 */
+.err { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 100; max-width: calc(100% - 24px); margin: 0; padding: 8px 12px; border-radius: 10px; background: #7a2a1e; color: #fff; font-size: 13px; line-height: 1.4; }
+.err[hidden] { display: none; }
 .page__stand[hidden] { display: none; }
 .log td.rate { white-space: nowrap; color: var(--ink-2); }
 

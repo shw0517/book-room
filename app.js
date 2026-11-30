@@ -99,6 +99,33 @@
       },
     },
     { id: 'n3', name: '모모네', word: '', open: false, pick: [] },
+    {
+      // 꾸미면 어디까지 되는지 보여 주는 예시 집. 벽 책장, 2층 난간, 벽난로, 샹들리에는 room3d.js의 buildLibrary()가 그린다.
+      id: 'n4', name: '끝판왕 서재', word: '벽마다 책, 불 켜진 벽난로. 이렇게까지 꾸밀 수 있어.', open: true, paint: 'night', light: 'night',
+      size: 'l', theme: 'library',
+      caseAt: { x: 5.85, z: 1.0, r: 3 }, // 만지는 책장은 오른쪽 벽에(뒤 벽과 왼쪽 벽은 벽 책장, 오른쪽 안쪽은 계단)
+      // 가구(큰 방 12x9m 기준). 깔개 둘레에 소파와 안락의자 둘, 뒤쪽에 큰 책상.
+      items: {
+        desk: { k: 'desk', x: 3.0, z: -2.55, r: 0 },
+        sofa: { k: 'loungeSofa', x: 0, z: -0.55, r: 0 },
+        tableA: { k: 'tableCoffee', x: 0, z: 0.75, r: 0 },
+        seatA: { k: 'loungeChair', x: -2.05, z: 0.85, r: 1 },
+        seatB: { k: 'loungeChair', x: 2.05, z: 0.85, r: 3 },
+        lampA: { k: 'lampRoundFloor', x: -1.75, z: -0.85, r: 0 },
+        sideA: { k: 'sideTable', x: 1.65, z: -0.85, r: 0 },
+        plantA: { k: 'pottedPlant', x: 5.0, z: 2.0, r: 0 },
+      },
+      readers: [
+        { seat: 'desk', avatar: 'male-c', sec: 5220, color: '#5a1f1b', who: '집주인' },
+        { seat: 'sofa', avatar: 'female-d', sec: 1980, color: '#27324a', who: '손님' },
+        { seat: 'seatA', avatar: 'male-a', sec: 860, color: '#3f2a1d', who: '손님' },
+      ],
+      pick: [2, 4, 8, 11, 12, 14, 15, 18, 20, 25, 29, 34, 35, 36, 3, 10, 17],
+      reviews: {
+        2: '불 앞에서 천천히 다시 읽었어. 두 번째가 더 좋았어.',
+        12: '밤새 읽고 새벽에 덮었어. 이 방에서 읽으려고 아껴 뒀던 책이야.',
+      },
+    },
   ];
 
   const NS = 'http://www.w3.org/2000/svg';
@@ -1160,10 +1187,11 @@
       return { id: `${n.id}-${k}`, n: i + 1, title, author, pages, read: iso(d > new Date() ? new Date() : d), color: 'auto', memo: '', rating: [0, 3, 4, 4, 5, 5][hash(title + n.id + 'r') % 6], review: n.reviews[k] || '', quotes: [], where: onDesk ? 'desk' : 'c1', pos: i, sample: true };
     });
     const h = normalize({
-      room: { name: n.name, paint: n.paint, open: true, light: n.light || 'auto', items: n.items || {}, furnished: !!n.items },
-      cases: [{ id: 'c1', name: '책장 1', sort: 'added' }], books, seq: books.length,
+      room: { name: n.name, paint: n.paint, open: true, light: n.light || 'auto', items: n.items || {}, furnished: !!n.items, size: n.size || 'm' },
+      cases: [{ id: 'c1', name: '책장 1', sort: 'added', ...(n.caseAt ? { at: n.caseAt } : {}) }], books, seq: books.length,
     });
     h.readers = n.readers || []; // 저장하지 않는 값
+    h.theme = n.theme || null;   // 저장하지 않는 값. 'library'면 3D가 끝판왕 서재로 그린다
     return h;
   }
 
@@ -1851,6 +1879,8 @@
     get avatar() { return home.room.avatar; },
     // 지금 이 방에서 책 읽는 다른 사람들(예시 이웃 집에만 있다)
     get readers() { return state.readers || []; },
+    // 예시 집의 꾸밈 테마('library' 끝판왕 서재). 내 방은 늘 null
+    get theme() { return state.theme || null; },
     // 내가 재고 있는 읽는 시간(초). 재는 게 없으면 null
     get readSec() { return home.timer ? timerSec() : null; },
     // 마을에 서 있는 집들. 내 집은 가운데쯤에 둔다.
@@ -1883,6 +1913,14 @@
     $('#shop-base').hidden = more;
     $('#shop-store').hidden = !more;
   }));
+  // 주소 끝 ?house=n4 처럼 오면 그 예시 집으로 바로 들어간다(마을이 아직 잠겨 있어도 구경용 링크로 보여 줄 수 있게)
+  const wantHouse = (() => { try { return new URLSearchParams(location.search).get('house'); } catch (e) { return null; } })();
+  if (wantHouse && NEIGHBORS.some(n => n.id === wantHouse && n.open)) {
+    let tries = 0;
+    const tryVisit = () => { if (window.Room3D) visit(wantHouse); else if (++tries < 60) setTimeout(tryVisit, 100); };
+    setTimeout(tryVisit, 0);
+  }
+  $('#build').textContent = `판 ${window.BUILD || '-'}`; // 어느 판을 보고 있는지(예전 파일이 남았는지 가릴 때)
   applyPaint();
   render();
 })();
