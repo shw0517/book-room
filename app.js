@@ -159,13 +159,15 @@
   // 마을 도서관의 층. 1층은 NEIGHBORS의 n5이고, 2~5층은 n5를 바탕으로 만든다. 엘리베이터로 오간다(마을에는 1층만 집으로 선다).
   const LIB_FLOORS = [
     { n: 1, name: '1층 · 대출과 열람' },
-    { n: 2, name: '2층 · 문학', labels: ['810 한국 문학', '820 중국 문학', '830 일본 문학', '840 영미 문학', '850 독일 문학'],
-      readers: [['c1n1', 'female-a', 1520], ['c2s1', 'male-c', 2890], ['sofa', 'female-d', 640]], pick: [0, 2, 4, 8, 11, 12, 14, 15, 18, 20, 25, 29] },
-    { n: 3, name: '3층 · 인문과 역사', labels: ['100 철학', '200 종교', '300 사회과학', '900 역사', '980 지리'],
+    // style: 층마다 다른 모습(room3d.js의 PUB_STYLE). lit 따뜻한 나무와 안락의자 구석, hist 짙은 나무와 지구본·지도·긴 탁자,
+    // sci 하얀 벽과 그림 액자·행성 모형·이젤, view 유리벽과 화분·빈백
+    { n: 2, name: '2층 · 문학', style: 'lit', labels: ['810 한국 문학', '820 중국 문학', '830 일본 문학', '840 영미 문학', '850 독일 문학'],
+      readers: [['c1n1', 'female-a', 1520], ['c2s1', 'male-c', 2890], ['nkA', 'female-d', 640]], pick: [0, 2, 4, 8, 11, 12, 14, 15, 18, 20, 25, 29] },
+    { n: 3, name: '3층 · 인문과 역사', style: 'hist', labels: ['100 철학', '200 종교', '300 사회과학', '900 역사', '980 지리'],
       readers: [['c1s2', 'male-a', 3410], ['c2n3', 'female-f', 1210], ['seatA', 'male-g', 760]], pick: [3, 10, 17, 21, 22, 23, 24, 27, 28, 31] },
-    { n: 4, name: '4층 · 과학과 예술', labels: ['400 자연과학', '500 기술과학', '600 예술', '700 언어', '000 총류'],
+    { n: 4, name: '4층 · 과학과 예술', style: 'sci', labels: ['400 자연과학', '500 기술과학', '600 예술', '700 언어', '000 총류'],
       readers: [['c1n3', 'female-c', 980], ['c2s3', 'male-b', 2200]], pick: [21, 22, 30, 31, 34, 35, 36, 37] },
-    { n: 5, name: '5층 · 전망 열람실', lounge: true,
+    { n: 5, name: '5층 · 전망 열람실', style: 'view', lounge: true,
       readers: [['lnS1', 'female-e', 1880], ['lnC2', 'male-d', 520], ['lnC4', 'female-b', 3050]], pick: [1, 5, 6, 9, 13, 16, 19, 26] },
   ];
   // 5층 전망 열람실: 왼쪽 큰 창을 보고 소파와 안락의자가 줄지어 있다
@@ -176,12 +178,27 @@
     lnC4: { k: 'loungeChair', x: -2.2, z: 1.6, r: 3 }, lnC5: { k: 'loungeChair', x: -2.2, z: 3.0, r: 3 },
     lnT1: { k: 'sideTable', x: -3.25, z: -0.9, r: 0 }, lnT2: { k: 'sideTable', x: -3.25, z: 1.7, r: 0 },
     plantA: { k: 'pottedPlant', x: 1.2, z: -3.9, r: 0 }, plantB: { k: 'pottedPlant', x: -5.4, z: 4.0, r: 0 },
+    plantC: { k: 'pottedPlant', x: -5.5, z: -0.9, r: 0 }, plantD: { k: 'pottedPlant', x: -5.5, z: 1.7, r: 0 }, // 유리벽 따라 화분
+    plantE: { k: 'pottedPlant', x: -1.4, z: -4.0, r: 0 }, plantF: { k: 'pottedPlant', x: 2.7, z: -4.0, r: 0 }, plantG: { k: 'pottedPlant', x: -5.4, z: -4.0, r: 0 },
     lampA: { k: 'lampRoundFloor', x: 0.4, z: 0.4, r: 0 },
+  };
+  // 층마다 더하거나 빼는 가구(1층 가구가 바탕). null이면 뺀다
+  const FLOOR_ITEMS = {
+    2: { plantA: null, // 앞 왼쪽 구석: 깔개 위에 마주 보는 안락의자 둘, 작은 탁자, 스탠드
+      nkRug: { k: 'rugRectangle', x: -4.05, z: 3.8, r: 0 }, nkA: { k: 'loungeChair', x: -5.2, z: 3.75, r: 1 }, nkB: { k: 'loungeChair', x: -2.9, z: 3.75, r: 3 },
+      nkT: { k: 'sideTable', x: -4.05, z: 4.1, r: 0 }, nkL: { k: 'lampRoundFloor', x: -1.95, z: 4.15, r: 0 } },
+    3: { plantA: null }, // 그 자리에 지구본
+    4: { plantA: null }, // 그 자리에 이젤
   };
   function libFloor(f) {
     const base = NEIGHBORS.find(n => n.id === 'n5');
     if (f.n === 1) return base;
-    return { ...base, id: `n5-${f.n}`, items: f.lounge ? LOUNGE_ITEMS : base.items, pick: f.pick, reviews: {},
+    let items = f.lounge ? LOUNGE_ITEMS : base.items;
+    if (FLOOR_ITEMS[f.n]) {
+      items = { ...items };
+      Object.entries(FLOOR_ITEMS[f.n]).forEach(([id, it]) => { if (it) items[id] = it; else delete items[id]; });
+    }
+    return { ...base, id: `n5-${f.n}`, items, pick: f.pick, reviews: {},
       readers: f.readers.map(([seat, avatar, sec], i) => ({ seat, avatar, sec, color: ['#3d6e8f', '#c46a4a', '#5b8a5a', '#8a5a8f'][i % 4], who: '이웃' })) };
   }
 
