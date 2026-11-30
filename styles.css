@@ -182,6 +182,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font: inherit; font-size: 12.5px; font-weight: 700;
 }
 .is-focus .actbtn { display: none; }
+/* 처음 안내 카드가 떠 있는 동안에는 겹치지 않게 치운다 */
+#empty:not([hidden]) ~ #actbtn, #empty:not([hidden]) ~ #walk-hint { display: none; }
 @media (pointer: coarse) {
   .actbtn { padding: 0 18px; height: 50px; }
   .actbtn kbd { display: none; }
