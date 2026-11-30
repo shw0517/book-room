@@ -1,0 +1,1566 @@
+/* 책 꽂는 방. 기록은 이 브라우저(localStorage)에만 둔다. */
+(() => {
+  'use strict';
+
+  const KEY = 'book-room.v1';
+  const CAP = 100;  // 책장 하나에 들어가는 책
+  const ROW = 20;   // 한 단에 들어가는 책
+  const ROWS = 5;
+  const PILE = 10;  // 책상 위 한 더미
+
+  const CLOTH = [
+    { id: 'red', name: '주홍', c: '#cf4530' },
+    { id: 'orange', name: '감', c: '#e2892a' },
+    { id: 'ochre', name: '황토', c: '#c58f2c' },
+    { id: 'ivory', name: '미색', c: '#ebe2cd' },
+    { id: 'pink', name: '분홍', c: '#e6a3b0' },
+    { id: 'maroon', name: '자주', c: '#7b2238' },
+    { id: 'plum', name: '보라', c: '#5d3d8a' },
+    { id: 'navy', name: '남색', c: '#22306b' },
+    { id: 'sky', name: '하늘', c: '#6aa3d8' },
+    { id: 'slate', name: '회청', c: '#66798e' },
+    { id: 'green', name: '진녹', c: '#1f5a45' },
+    { id: 'black', name: '먹', c: '#27272c' },
+  ];
+  // 라벨의 색 띠는 다 읽은 해를 뜻한다
+  const BANDS = ['#cf4530', '#e0a01e', '#2f7d5b', '#2f5fa8', '#7a4a9e', '#5a606b'];
+  const PAINTS = [
+    { id: 'jade', name: '옥색', h: 172, wall: '#b9d4c8', rug: '#5f8576' },
+    { id: 'sky', name: '하늘', h: 235, wall: '#bacde3', rug: '#5b7694' },
+    { id: 'lilac', name: '라일락', h: 300, wall: '#cfc3e1', rug: '#77648f' },
+    { id: 'apricot', name: '살구', h: 62, wall: '#eccfb2', rug: '#a8734f' },
+    { id: 'grass', name: '풀빛', h: 128, wall: '#c6d6ad', rug: '#6d8552' },
+    { id: 'night', name: '회벽', h: 215, wall: '#cdc7be', rug: '#5a6472' },
+  ];
+  // 고를 수 있는 캐릭터(받아 온 꼬마 모델)
+  const AVATARS = ['female-a', 'female-b', 'female-c', 'female-d', 'female-e', 'female-f', 'male-a', 'male-b', 'male-c', 'male-d', 'male-e', 'male-f', 'male-g'];
+  const SORTS = [
+    ['added', '꽂은 순서'],
+    ['color', '색깔별'],
+    ['height', '키 순서'],
+    ['author', '지은이순'],
+    ['title', '제목순'],
+    ['rating', '별점순'],
+  ];
+  // 예시 책. 쪽수와 읽은 날, 별점은 예시로 넣은 값이다.
+  const SAMPLE = [
+    ['데미안', '헤르만 헤세', 248], ['어린 왕자', '생텍쥐페리', 136], ['이방인', '알베르 카뮈', 184],
+    ['1984', '조지 오웰', 444], ['동물농장', '조지 오웰', 160], ['채식주의자', '한강', 276],
+    ['소년이 온다', '한강', 216], ['작별하지 않는다', '한강', 332], ['토지 1', '박경리', 448],
+    ['난장이가 쏘아올린 작은 공', '조세희', 352], ['죄와 벌', '도스토옙스키', 816], ['안나 카레니나 1', '톨스토이', 596],
+    ['오만과 편견', '제인 오스틴', 560], ['위대한 개츠비', '스콧 피츠제럴드', 264], ['호밀밭의 파수꾼', 'J. D. 샐린저', 288],
+    ['노인과 바다', '어니스트 헤밍웨이', 144], ['변신', '프란츠 카프카', 152], ['백년의 고독', '가르시아 마르케스', 616],
+    ['참을 수 없는 존재의 가벼움', '밀란 쿤데라', 520], ['설국', '가와바타 야스나리', 164], ['노르웨이의 숲', '무라카미 하루키', 572],
+    ['코스모스', '칼 세이건', 720], ['사피엔스', '유발 하라리', 636], ['총, 균, 쇠', '재레드 다이아몬드', 752],
+    ['이기적 유전자', '리처드 도킨스', 632], ['월든', '헨리 데이비드 소로', 500], ['자기만의 방', '버지니아 울프', 176],
+    ['프랑켄슈타인', '메리 셸리', 320], ['파우스트', '괴테', 580], ['햄릿', '윌리엄 셰익스피어', 240],
+    ['모비 딕', '허먼 멜빌', 720], ['돈키호테 1', '세르반테스', 784], ['수레바퀴 아래서', '헤르만 헤세', 280],
+    ['싯다르타', '헤르만 헤세', 200], ['페스트', '알베르 카뮈', 400], ['달과 6펜스', '서머싯 몸', 328],
+    ['앵무새 죽이기', '하퍼 리', 480], ['연금술사', '파울로 코엘료', 280], ['무진기행', '김승옥', 400],
+    ['광장', '최인훈', 320],
+  ];
+
+  // 예시 이웃. 진짜 사람이 아니고, 감상도 예시로 지어 넣은 글이다. pick은 SAMPLE의 순번.
+  const NEIGHBORS = [
+    {
+      id: 'n1', name: '달팽이 서재', word: '천천히 읽고 오래 기억하려고 해.', open: true, paint: 'apricot',
+      // 가구(보통 방 9x7m 기준). 안락의자 둘이 책 읽는 자리 둘이다.
+      items: {
+        desk: { k: 'desk', x: 2.85, z: -3.13, r: 0 },
+        rugA: { k: 'rugRectangle', x: -1.6, z: 1.1, r: 1 },
+        lampA: { k: 'lampRoundFloor', x: -4.05, z: -0.7, r: 0 },
+        seatA: { k: 'loungeChair', x: -3.75, z: 0.3, r: 1 },
+        tableA: { k: 'sideTable', x: -4.0, z: 1.25, r: 1 },
+        seatB: { k: 'loungeChair', x: -3.75, z: 2.2, r: 1 },
+        plantA: { k: 'pottedPlant', x: 4.05, z: -3.05, r: 0 },
+        coatA: { k: 'coatRackStanding', x: 4.1, z: 1.2, r: 0 },
+      },
+      // 지금 이 집에서 책 읽는 사람(예시). seat: 앉은 가구, sec: 들어갔을 때 이미 읽은 시간(초)
+      // 집주인은 주인 자리(책상 의자)에, 손님 하나는 안락의자에
+      readers: [
+        { seat: 'desk', avatar: 'male-a', sec: 4386, color: '#3d5a80', who: '집주인' },
+        { seat: 'seatA', avatar: 'male-c', sec: 1427, color: '#8a3b3b', who: '손님' },
+      ],
+      pick: [0, 1, 5, 6, 7, 9, 19, 26, 32, 33, 37, 38, 39, 13, 16],
+      reviews: {
+        0: '스무 살에 읽었을 때랑 지금이랑 밑줄 긋는 데가 달라서 놀랐어. 또 십 년 뒤에 읽어 볼 거야.',
+        6: '다 읽고 한참 책을 덮지 못했어. 빨리 읽으면 안 되는 책이야.',
+        26: '혼자 쓸 방과 시간이 왜 필요한지, 읽는 내내 고개를 끄덕였어.',
+      },
+    },
+    {
+      id: 'n2', name: '새벽 세 시', word: '과학책이랑 두꺼운 책 담당.', open: true, paint: 'night', light: 'night',
+      readers: [{ seat: 'desk', avatar: 'female-d', sec: 2714, color: '#5b4a8a', who: '집주인' }],
+      pick: [21, 22, 23, 24, 3, 10, 17, 30, 31, 27, 11, 28],
+      reviews: {
+        21: '별 얘기인 줄 알았는데 사람 얘기였어. 밤에 읽어서 더 좋았나 봐.',
+        23: '한 달 걸렸어. 반쯤부터는 지도를 옆에 펴 놓고 읽었어.',
+        30: '고래 얘기가 끝없이 나와서 두 번 덮었다가 세 번째에 끝냈어. 끝내길 잘했어.',
+      },
+    },
+    { id: 'n3', name: '모모네', word: '', open: false, pick: [] },
+  ];
+
+  const NS = 'http://www.w3.org/2000/svg';
+  const PLUS = 'M10 4v12M4 10h12';
+
+  /* ---------- 작은 도구 ---------- */
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const clamp = (a, x, b) => Math.min(b, Math.max(a, x));
+  const num = n => n.toLocaleString('ko-KR');
+  const pad3 = n => String(n).padStart(3, '0');
+  const fmtDate = iso => iso.replaceAll('-', '.');
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = () => iso(new Date());
+  const when = b => (b.reading ? '읽는 중' : fmtDate(b.read)); // 도장에 찍히는 글
+  // 읽은 시간을 말로(1시간 20분), 시계로(01:20:05)
+  const span = sec => {
+    const m = Math.floor(sec / 60), h = Math.floor(m / 60);
+    return h ? `${h}시간${m % 60 ? ` ${m % 60}분` : ''}` : m ? `${m}분` : `${Math.max(0, Math.round(sec))}초`;
+  };
+  const clock = sec => {
+    const t = Math.floor(sec), p = n => String(n).padStart(2, '0');
+    const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+    return h ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+  };
+  const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  const ko = new Intl.Collator('ko');
+
+  function el(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    if (attrs) for (const k in attrs) {
+      const v = attrs[k];
+      if (v === false || v == null) continue;
+      n.setAttribute(k, v === true ? '' : v);
+    }
+    for (const k of kids) if (k != null && k !== false) n.append(k);
+    return n;
+  }
+
+  function icon(d) {
+    const s = document.createElementNS(NS, 'svg');
+    s.setAttribute('class', 'ic');
+    s.setAttribute('viewBox', '0 0 20 20');
+    s.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', d);
+    s.append(p);
+    return s;
+  }
+
+  function hash(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+
+  function lum(hex) {
+    const f = i => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(1) + 0.7152 * f(3) + 0.0722 * f(5);
+  }
+
+  /* ---------- 기록 ---------- */
+
+  // 들일 수 있는 가구. k는 모델 파일 이름이기도 하다. flat: 깔개처럼 밟고 다니는 것, lamp: 불이 켜지는 것
+  const CATALOG = [
+    { k: 'chairDesk', name: '책상 의자', group: '의자' }, { k: 'chair', name: '나무 의자', group: '의자' },
+    { k: 'chairCushion', name: '방석 의자', group: '의자' }, { k: 'chairRounded', name: '둥근 의자', group: '의자' },
+    { k: 'loungeChair', name: '안락의자', group: '의자' }, { k: 'loungeChairRelax', name: '기대는 의자', group: '의자' },
+    { k: 'loungeSofa', name: '소파', group: '의자' }, { k: 'benchCushion', name: '긴 의자', group: '의자' },
+    { k: 'stoolBar', name: '높은 의자', group: '의자' },
+    { k: 'sideTable', name: '협탁', group: '탁자와 장' }, { k: 'sideTableDrawers', name: '서랍 협탁', group: '탁자와 장' },
+    { k: 'tableCoffee', name: '낮은 탁자', group: '탁자와 장' }, { k: 'tableRound', name: '둥근 탁자', group: '탁자와 장' },
+    { k: 'table', name: '탁자', group: '탁자와 장' }, { k: 'cabinetTelevision', name: '낮은 장', group: '탁자와 장' },
+    { k: 'lampRoundFloor', name: '스탠드', group: '조명과 식물', lamp: true }, { k: 'lampSquareFloor', name: '네모 스탠드', group: '조명과 식물', lamp: true },
+    { k: 'pottedPlant', name: '큰 화분', group: '조명과 식물' }, { k: 'plantSmall1', name: '작은 화분 1', group: '조명과 식물' },
+    { k: 'plantSmall2', name: '작은 화분 2', group: '조명과 식물' }, { k: 'plantSmall3', name: '작은 화분 3', group: '조명과 식물' },
+    { k: 'rugRectangle', name: '깔개', group: '깔개와 그 밖', flat: true }, { k: 'rugRound', name: '둥근 깔개', group: '깔개와 그 밖', flat: true },
+    { k: 'rugSquare', name: '네모 깔개', group: '깔개와 그 밖', flat: true }, { k: 'rugDoormat', name: '작은 깔개', group: '깔개와 그 밖', flat: true },
+    { k: 'coatRackStanding', name: '옷걸이', group: '깔개와 그 밖' }, { k: 'trashcan', name: '휴지통', group: '깔개와 그 밖' },
+  ];
+  const KINDS = new Set(CATALOG.map(c => c.k));
+  // 예전 저장(종류 없이 이름만 있던 것)의 가구가 어떤 종류였는지
+  const OLD_KIND = { rug: 'rugRectangle', lampFloor: 'lampRoundFloor', lounge: 'loungeChair', side: 'sideTable', plantBig: 'pottedPlant', coat: 'coatRackStanding' };
+  // 저장된 자리가 쓸 만한지 본다. x, z는 방 가운데에서 잰 미터, r은 90도씩 돌린 횟수.
+  const goodAt = a => (a && Number.isFinite(+a.x) && Number.isFinite(+a.z)
+    ? { x: Math.round(+a.x * 100) / 100, z: Math.round(+a.z * 100) / 100, r: ((a.r | 0) % 4 + 4) % 4 } : null);
+
+  const fresh = () => ({
+    v: 1,
+    room: { name: '내 방', paint: 'jade', open: false, avatar: 'female-a', size: 'm', light: 'auto', items: {}, furnished: false },
+    cases: [{ id: 'c1', name: '책장 1', sort: 'added' }],
+    books: [],
+    seq: 0,
+    days: {},    // 날마다 읽은 시간(초). '2026-11-30': 1920
+    timer: null, // 지금 재는 중인 읽는 시간
+  });
+
+  function normalize(d) {
+    const s = fresh();
+    if (!d || typeof d !== 'object') return s;
+    if (d.room && typeof d.room === 'object') {
+      if (typeof d.room.name === 'string' && d.room.name.trim()) s.room.name = d.room.name.trim().slice(0, 20);
+      if (PAINTS.some(p => p.id === d.room.paint)) s.room.paint = d.room.paint;
+      s.room.open = d.room.open === true;
+      if (AVATARS.includes(d.room.avatar)) s.room.avatar = d.room.avatar;
+      if (['s', 'm', 'l'].includes(d.room.size)) s.room.size = d.room.size;
+      // 예전에 벽 색 "밤"을 골랐으면 늘 밤으로 옮겨 준다
+      s.room.light = ['auto', 'day', 'night'].includes(d.room.light) ? d.room.light : d.room.paint === 'night' ? 'night' : 'auto';
+      s.room.furnished = d.room.furnished === true;
+      if (d.room.items && typeof d.room.items === 'object') {
+        Object.entries(d.room.items).slice(0, 80).forEach(([id, it]) => {
+          const a = goodAt(it);
+          if (!a || !/^[A-Za-z0-9]{1,20}$/.test(id)) return;
+          const k = id === 'desk' ? 'desk' : KINDS.has(it.k) ? it.k : OLD_KIND[id];
+          if (k) s.room.items[id] = { ...a, k };
+        });
+      }
+    }
+    if (Array.isArray(d.cases)) {
+      const seen = new Set();
+      const cases = [];
+      d.cases.slice(0, 30).forEach((c, i) => {
+        if (!c || typeof c.id !== 'string' || !c.id || c.id === 'desk' || seen.has(c.id)) return;
+        seen.add(c.id);
+        cases.push({
+          id: c.id,
+          name: (typeof c.name === 'string' && c.name.trim() ? c.name.trim() : `책장 ${i + 1}`).slice(0, 20),
+          sort: SORTS.some(x => x[0] === c.sort) ? c.sort : 'added',
+          at: goodAt(c.at) || undefined,
+        });
+      });
+      if (cases.length) s.cases = cases;
+    }
+    const caseIds = new Set(s.cases.map(c => c.id));
+    const fill = {};
+    const seenBook = new Set();
+    let maxN = 0;
+    (Array.isArray(d.books) ? d.books : []).forEach((b, i) => {
+      if (!b || typeof b.title !== 'string' || !b.title.trim()) return;
+      const id = typeof b.id === 'string' && b.id && !seenBook.has(b.id) ? b.id : uid();
+      seenBook.add(id);
+      let where = caseIds.has(b.where) ? b.where : 'desk';
+      if (where !== 'desk') {
+        fill[where] = (fill[where] || 0) + 1;
+        if (fill[where] > CAP) where = 'desk';
+      }
+      const pages = Number.isFinite(+b.pages) && +b.pages > 0 ? Math.min(3000, Math.round(+b.pages)) : null;
+      const n = Number.isInteger(b.n) && b.n > 0 ? b.n : i + 1;
+      maxN = Math.max(maxN, n);
+      s.books.push({
+        id, n,
+        title: b.title.trim().slice(0, 80),
+        author: typeof b.author === 'string' ? b.author.trim().slice(0, 60) : '',
+        pages,
+        read: typeof b.read === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.read) ? b.read : today(),
+        color: CLOTH.some(c => c.id === b.color) ? b.color : 'auto',
+        memo: typeof b.memo === 'string' ? b.memo.slice(0, 200) : '',
+        rating: [1, 2, 3, 4, 5].includes(+b.rating) ? +b.rating : 0, // 별점. 0은 안 매김
+        isbn: typeof b.isbn === 'string' && /^(\d{9}[\dXx]|\d{13})$/.test(b.isbn) ? b.isbn : '', // 책 찾기로 고른 책의 번호
+        src: typeof b.src === 'string' && /^[a-z]{1,10}$/.test(b.src) ? b.src : '', // 어디서 찾았나
+        reading: b.reading === true, // 아직 읽는 중
+        sec: Number.isFinite(+b.sec) && +b.sec > 0 ? Math.min(36e6, Math.round(+b.sec)) : 0, // 읽은 시간(초)
+        at: Number.isFinite(+b.at) && +b.at > 0 ? Math.min(3000, Math.round(+b.at)) : null, // 어디까지 읽었나(쪽)
+        review: typeof b.review === 'string' ? b.review.slice(0, 2000) : '',
+        quotes: (Array.isArray(b.quotes) ? b.quotes : [])
+          .filter(q => q && typeof q.text === 'string' && q.text.trim())
+          .slice(0, 30)
+          .map(q => ({ text: q.text.trim().slice(0, 300), page: Number.isFinite(+q.page) && +q.page > 0 ? Math.round(+q.page) : null })),
+        where,
+        pos: Number.isFinite(+b.pos) ? +b.pos : i,
+        sample: !!b.sample,
+      });
+    });
+    s.seq = Math.max(maxN, Number.isInteger(d.seq) ? d.seq : 0);
+    if (d.days && typeof d.days === 'object') {
+      Object.entries(d.days).slice(-800).forEach(([k, v]) => {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(+v) && +v > 0) s.days[k] = Math.round(+v);
+      });
+    }
+    // 재던 시간은 멈춘 채로 이어 받는다
+    if (d.timer && Number.isFinite(+d.timer.acc) && s.books.some(b => b.id === d.timer.id)) {
+      s.timer = { id: d.timer.id, acc: Math.max(0, Math.round(+d.timer.acc)), t0: null };
+    }
+    return s;
+  }
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) return normalize(JSON.parse(raw));
+    } catch (e) { /* 저장소를 못 쓰는 브라우저. 빈 방으로 시작한다. */ }
+    return fresh();
+  }
+
+  let saveOk = true;
+  function save() {
+    if (visiting) return; // 남의 집은 저장하지 않는다
+    try { localStorage.setItem(KEY, JSON.stringify(state)); saveOk = true; }
+    catch (e) { saveOk = false; }
+  }
+
+  let state = load();
+  let home = state;     // 내 집. 구경 중에도 그대로 둔다
+  let visiting = null;  // 구경 중인 이웃
+  let inTown = false;   // 문 밖 마을에 나와 있다
+  let lastPos = state.books.reduce((m, b) => Math.max(m, b.pos), 0);
+  const nextPos = () => (lastPos = Math.max(Date.now(), lastPos + 1));
+
+  const count = where => state.books.reduce((n, b) => n + (b.where === where), 0);
+  const firstFree = () => { const c = state.cases.find(c => count(c.id) < CAP); return c ? c.id : null; };
+  const placeName = where => where === 'desk' ? '책상' : (state.cases.find(c => c.id === where) || {}).name || '책장';
+  const inPlace = where => state.books.filter(b => b.where === where).sort((a, b) => a.pos - b.pos);
+
+  function sorted(list, mode) {
+    const a = [...list];
+    if (mode === 'color') a.sort((x, y) => spec(x).clothIdx - spec(y).clothIdx || x.pos - y.pos);
+    else if (mode === 'height') a.sort((x, y) => spec(y).ht - spec(x).ht || x.pos - y.pos);
+    else if (mode === 'author') a.sort((x, y) => ko.compare(x.author, y.author) || ko.compare(x.title, y.title));
+    else if (mode === 'title') a.sort((x, y) => ko.compare(x.title, y.title));
+    else if (mode === 'rating') a.sort((x, y) => (y.rating || 0) - (x.rating || 0) || x.pos - y.pos); // 별이 많은 책부터, 안 매긴 책은 뒤로
+    return a;
+  }
+
+  function shown(where) {
+    if (where === 'desk') return inPlace('desk');
+    const c = state.cases.find(c => c.id === where);
+    return sorted(inPlace(where), c ? c.sort : 'added');
+  }
+
+  /* 책 한 권이 어떻게 그려질지. 제목과 지은이에서 정해지니 언제 그려도 같다. */
+  function spec(b) {
+    const h = hash(b.title + '|' + (b.author || ''));
+    const cloth = b.color && b.color !== 'auto' ? CLOTH.find(c => c.id === b.color) || CLOTH[0] : CLOTH[h % CLOTH.length];
+    const pages = b.pages || 280;
+    const size = (h >>> 4) % 5;
+    return {
+      c: cloth.c,
+      clothIdx: CLOTH.indexOf(cloth),
+      ink: lum(cloth.c) > 0.28 ? '#26221d' : '#f6ead0',
+      w: +clamp(3.3, 2.5 + pages / 165, 7.4).toFixed(2),
+      ht: [80, 85, 89, 93, 97][size],
+      variant: (h >>> 8) % 4,
+      serif: (h >>> 12) % 5 < 3,
+      band: BANDS[(+String(b.read).slice(0, 4) || 0) % BANDS.length],
+      th: Math.round(clamp(15, 10 + pages / 28, 30)),
+      len: 112 + size * 9,
+      dx: ((h >>> 16) % 13) - 6,
+    };
+  }
+
+  const paintVars = s => `--c:${s.c};--ink-c:${s.ink};--w:${s.w};--ht:${s.ht};--band:${s.band};--th:${s.th};--len:${s.len};--dx:${s.dx}`;
+
+  /* ---------- 방(3D)과 이어지는 부분 ---------- */
+
+  const app = $('#app');
+  let focus = null; // 가까이 보고 있는 자리: 책장 id, 'desk', 또는 null
+
+  const zoneIds = () => [...state.cases.map(c => c.id), 'desk'];
+
+  function zoneTab(id, name, meta) {
+    return el('button', { type: 'button', 'data-go': id }, name, el('span', null, meta));
+  }
+
+  function markZone() {
+    $$('#zones button').forEach(b => b.setAttribute('aria-current', String(b.dataset.go === focus)));
+  }
+
+  function renderFocusBar() {
+    if (focus && !zoneIds().includes(focus)) focus = null;
+    $('#focusbar').hidden = !focus;
+    app.classList.toggle('is-focus', !!focus);
+    if (!focus) return;
+    const isDesk = focus === 'desk';
+    const n = count(focus);
+    $('#focus-name').textContent = placeName(focus);
+    $('#focus-count').textContent = isDesk ? `${n}권` : `${n}/${CAP}`;
+    $('#focus-full').hidden = isDesk || n < CAP;
+    $('#focus-sort-wrap').hidden = isDesk;
+    if (!isDesk) $('#focus-sort').value = state.cases.find(c => c.id === focus).sort;
+    const add = $('#focus-add');
+    add.textContent = isDesk ? '책상에 올리기' : '여기에 꽂기';
+    add.disabled = !isDesk && n >= CAP;
+    add.hidden = !!visiting;
+    $('#focus-zoom').hidden = isDesk;
+    if (visiting) $('#focus-sort-wrap').hidden = true;
+  }
+
+  function render(fresh) {
+    $('#room-name').textContent = inTown ? '마을' : visiting ? visiting.name : state.room.name;
+    $('.idcard__count').hidden = inTown;
+    document.documentElement.classList.toggle('is-town', inTown);
+    $('#townbar').hidden = !inTown;
+    $('#count-books').textContent = num(state.books.filter(b => !b.reading).length); // 읽는 중인 책은 세지 않는다
+    document.documentElement.classList.toggle('is-visit', !!visiting);
+    $('#visit').hidden = !visiting || inTown;
+    const pages = state.books.reduce((s, b) => s + (b.reading ? 0 : b.pages || 0), 0);
+    $('#count-pages').textContent = pages ? ` · ${num(pages)}쪽` : '';
+
+    const samples = state.books.filter(b => b.sample).length;
+    const notice = $('#notice');
+    const parts = [];
+    if (!saveOk) parts.push('이 브라우저에서는 저장이 안 돼. 창을 닫으면 기록이 사라져.');
+    if (samples && !visiting) parts.push(`예시 책 ${samples}권이 들어 있어. 쪽수, 읽은 날, 별점은 예시로 넣은 값이야.`);
+    notice.hidden = !parts.length || inTown;
+    $('#notice-text').textContent = parts.join(' ');
+    $('[data-act="clear-sample"]', notice).hidden = !samples || !!visiting;
+
+    $('#zones').replaceChildren(
+      ...state.cases.map(c => zoneTab(c.id, c.name, `${count(c.id)}/${CAP}`)),
+      zoneTab('desk', '책상', String(count('desk'))));
+    $('#empty').hidden = state.books.length > 0 || !!visiting || inTown;
+    markZone();
+    renderFocusBar();
+    if (window.Room3D) window.Room3D.sync(fresh || new Map());
+  }
+
+  // 그 자리 앞으로 가서 가까이 본다. null이면 다시 돌아다닌다.
+  function goZone(id) {
+    if (window.Room3D) window.Room3D.focus(id);
+  }
+
+  function stepZone(dir) {
+    const ids = zoneIds();
+    const i = ids.indexOf(focus);
+    goZone(ids[(i + dir + ids.length) % ids.length]);
+  }
+
+  function applyPaint() {
+    const p = PAINTS.find(p => p.id === state.room.paint) || PAINTS[0];
+    document.documentElement.style.setProperty('--h', p.h);
+  }
+
+  function setHint() {
+    const third = !window.Room3D || window.Room3D.view === '3p';
+    $('#view-label').textContent = third ? '1인칭으로' : '3인칭으로';
+    const how = matchMedia('(pointer: coarse)').matches ? '왼쪽 손잡이로' : 'W A S D로';
+    $('#walk-hint').textContent = inTown ? `바닥을 누르거나 ${how} 걸어 다녀. 집 문으로 걸어가면 들어가.`
+      : third ? `바닥을 누르거나 ${how} 걸어 다녀. 책장을 누르면 가까이 보이고, 문으로 가면 밖이야.`
+      : `끌거나 화살표로 둘러보고 ${how} 걸어 다녀. 책장을 누르면 가까이 보여.`;
+  }
+  document.addEventListener('room:view', setHint);
+  document.addEventListener('room:near', e => {
+    $('#actbtn').hidden = !e.detail;
+    if (e.detail) $('#act-label').textContent = e.detail;
+  });
+  // 가구에 처음 손을 대는 순간, 처음 배치를 저장된 목록으로 옮긴다. 그래야 빼거나 더할 수 있다.
+  function settle() {
+    if (!window.Room3D) return;
+    // 책장도 지금 서 있는 자리에 붙박아 둔다(다른 가구를 옮겨도 제자리에 있게)
+    const spots = window.Room3D.spots();
+    state.cases.forEach(c => { if (!c.at && spots[c.id]) c.at = spots[c.id]; });
+    if (state.room.furnished) return;
+    state.room.items = window.Room3D.items();
+    state.room.furnished = true;
+  }
+
+  document.addEventListener('room:place', e => {
+    if (visiting) return;
+    const { id, at } = e.detail;
+    if (id.startsWith('case:')) {
+      const c = state.cases.find(c => c.id === id.slice(5));
+      if (!c) return;
+      settle();
+      c.at = at;
+    } else {
+      settle();
+      const k = e.detail.k || (state.room.items[id] || {}).k || (id === 'desk' ? 'desk' : null);
+      if (!k) return;
+      if (!state.room.items[id] && Object.keys(state.room.items).length >= 60) { slip({ text: '가구는 60개까지 들일 수 있어.' }); return; }
+      state.room.items[id] = { ...at, k };
+    }
+    save();
+    render();
+  });
+  document.addEventListener('room:remove', e => {
+    if (visiting) return;
+    settle();
+    delete state.room.items[e.detail.id];
+    save();
+    render();
+  });
+  document.addEventListener('room:edit', e => {
+    const d = e.detail;
+    document.documentElement.classList.toggle('is-edit', !!d.on);
+    $('#editbar').hidden = !d.on;
+    if (!d.on) return;
+    const text = $('#edit-text');
+    text.textContent = d.bad || (d.name ? `${d.name}: 끌어서 옮기거나 놓을 자리를 눌러.` : '옮길 가구를 끌거나 눌러.');
+    text.classList.toggle('is-bad', !!d.bad);
+    $('[data-act="rotate"]').disabled = !d.name;
+    $('[data-act="remove"]').disabled = !d.name;
+  });
+  document.addEventListener('room:zoom', e => {
+    $('#focus-zoom').textContent = e.detail > 1.01 ? '전체 보기' : '가까이 보기';
+  });
+  document.addEventListener('room:focus', e => {
+    focus = e.detail;
+    markZone();
+    renderFocusBar();
+  });
+  document.addEventListener('room:pick', e => {
+    if (e.detail.kind === 'book') openPages(e.detail.id);
+    else if (e.detail.kind === 'more') addCase();
+    else if (e.detail.kind === 'door') goTown();
+    else if (e.detail.kind === 'house') enterById(e.detail.id);
+    else if (e.detail.kind === 'board') $('#dlg-board').showModal();
+  });
+
+  /* ---------- 쪽지(알림) ---------- */
+
+  let slipTimer;
+  function hideSlip() {
+    const s = $('#slip');
+    s.classList.remove('is-on');
+    s.inert = true;
+  }
+  function slip({ no, band, text, date, act }) {
+    const s = $('#slip');
+    $('#slip-no').textContent = no || '';
+    s.style.setProperty('--band', band || 'transparent');
+    $('#slip-text').textContent = text;
+    const st = $('#slip-stamp');
+    st.textContent = date || '';
+    st.classList.remove('is-hit');
+    void st.offsetWidth;
+    if (date) st.classList.add('is-hit');
+    const a = $('#slip-act');
+    a.hidden = !act;
+    a.onclick = null;
+    if (act) { a.textContent = act.label; a.onclick = () => { hideSlip(); act.run(); }; }
+    s.inert = false;
+    s.classList.add('is-on');
+    clearTimeout(slipTimer);
+    slipTimer = setTimeout(hideSlip, act ? 8000 : 3800);
+  }
+
+  function announce(b, fellToDesk) {
+    const s = spec(b);
+    slip({
+      no: pad3(b.n),
+      band: s.band,
+      text: fellToDesk ? `책장이 꽉 차서 ${b.title}, 책상에 올려 뒀어.`
+        : b.where === 'desk' ? `${b.title}, 책상에 올려 뒀어.`
+        : `${b.title}, ${placeName(b.where)}에 꽂았어.`,
+      date: when(b),
+      act: fellToDesk ? { label: '책장 더 놓기', run: addCase } : null,
+    });
+  }
+
+  /* ---------- 되묻기 ---------- */
+
+  function ask(title, text, okLabel, only) {
+    return new Promise(resolve => {
+      const d = $('#dlg-ask');
+      $('#ask-h').textContent = title;
+      $('#ask-text').textContent = text;
+      $('#ask-ok').textContent = okLabel;
+      $('button[value="no"]', d).hidden = !!only;
+      d.returnValue = '';
+      d.addEventListener('close', () => resolve(d.returnValue === 'yes'), { once: true });
+      d.showModal();
+    });
+  }
+
+  /* ---------- 책 꽂기, 고치기 ---------- */
+
+  const dlgBook = $('#dlg-book');
+  const form = $('#book-form');
+  const F = name => form.elements.namedItem(name);
+  let editing = null;
+
+  function buildSwatches() {
+    const box = $('#sw-cloth');
+    box.append(el('label', { class: 'sw--auto' }, el('input', { type: 'radio', name: 'color', value: 'auto' }), el('i', null, '알아서')));
+    CLOTH.forEach(c => {
+      const chip = el('i');
+      chip.style.setProperty('--c', c.c);
+      box.append(el('label', { title: c.name }, el('input', { type: 'radio', name: 'color', value: c.id, 'aria-label': c.name }), chip));
+    });
+  }
+
+  function fillWhere(current) {
+    const sel = F('where');
+    sel.replaceChildren();
+    state.cases.forEach(c => {
+      const n = count(c.id);
+      const o = el('option', { value: c.id }, `${c.name} (${n}/${CAP})${n >= CAP ? ' 꽉 참' : ''}`);
+      o.disabled = n >= CAP && c.id !== current;
+      sel.append(o);
+    });
+    sel.append(el('option', { value: 'desk' }, `책상 (${count('desk')}권)`));
+  }
+
+  function setTitleError(on) {
+    $('#err-title').hidden = !on;
+    if (on) F('title').setAttribute('aria-invalid', 'true');
+    else F('title').removeAttribute('aria-invalid');
+  }
+
+  function updatePreview() {
+    const d = {
+      title: F('title').value.trim() || '제목',
+      author: F('author').value.trim(),
+      pages: parseInt(F('pages').value, 10) || null,
+      read: F('read').value || today(),
+      color: F('color').value || 'auto',
+    };
+    const s = spec(d);
+    const sp = $('#pv-spine');
+    sp.className = `spine spine--preview spine--v${s.variant}${s.serif ? ' spine--serif' : ''}`;
+    sp.style.cssText = paintVars(s);
+    $('#pv-title').textContent = d.title;
+    const n = editing ? editing.n : state.seq + 1;
+    $('#pv-no').textContent = pad3(n);
+    $('#pv-stamp').textContent = F('reading').checked ? '읽는 중' : fmtDate(d.read);
+    $('#pv-order').textContent = `${num(n)}번째 책`;
+  }
+
+  /* ---------- 별점 ---------- */
+  const STAR = 'M10 1.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L10 14.9l-5.2 2.7 1-5.8L1.6 7.7l5.8-.8z';
+  function starSvg(on) {
+    const s = icon(STAR);
+    s.setAttribute('class', on ? 'star is-on' : 'star');
+    return s;
+  }
+  // 별 다섯 개 줄. pick을 주면 눌러서 매길 수 있고(같은 별을 다시 누르면 지워진다), 안 주면 보기만 한다.
+  function starRow(value, name, pick) {
+    if (!pick) {
+      const row = el('span', { class: 'stars stars--ro', role: 'img', 'aria-label': value ? `별 ${value}개` : '별점 없음' });
+      for (let k = 1; k <= 5; k++) row.append(starSvg(k <= value));
+      return row;
+    }
+    let cur = value;
+    const row = el('span', { class: 'stars', role: 'radiogroup', 'aria-label': '별점' });
+    const labels = [];
+    const paint = () => labels.forEach((l, i) => {
+      l.classList.toggle('is-on', i < cur);
+      l.firstChild.checked = i + 1 === cur;
+    });
+    for (let k = 1; k <= 5; k++) {
+      const input = el('input', { type: 'radio', name, value: String(k), 'aria-label': `별 ${k}개` });
+      input.addEventListener('click', () => {
+        cur = cur === k ? 0 : k;
+        paint();
+        pick(cur);
+      });
+      const l = el('label', null, input, starSvg(false));
+      labels.push(l);
+      row.append(l);
+    }
+    paint();
+    return row;
+  }
+  let formRating = 0; // 책 꽂기 창에서 고른 별점
+
+  function openBook(id, where, asReading) {
+    if (visiting) return;
+    editing = id ? state.books.find(b => b.id === id) || null : null;
+    const b = editing;
+    $('#book-h').textContent = b ? '책 고치기' : '책 꽂기';
+    $('#book-ok').textContent = b ? '고친 대로 두기' : '꽂기';
+    $('#book-again').hidden = !!b;
+    $('#book-edit-tools').hidden = !b;
+    $('#book-status').textContent = '';
+    resetFind();
+
+    fillWhere(b ? b.where : null);
+    F('title').value = b ? b.title : '';
+    F('author').value = b ? b.author : '';
+    F('pages').value = b && b.pages ? b.pages : '';
+    F('read').value = b ? b.read : today();
+    F('read').max = today();
+    F('reading').checked = b ? !!b.reading : !!asReading;
+    F('read').disabled = F('reading').checked;
+    F('color').value = b ? b.color : 'auto';
+    F('memo').value = b ? b.memo : '';
+    formRating = b ? b.rating || 0 : 0;
+    $('#book-stars').replaceChildren(starRow(formRating, 'rating', v => { formRating = v; }));
+    const free = firstFree();
+    F('where').value = b ? b.where : (where === 'desk' || (where && count(where) < CAP) ? where : free || 'desk');
+
+    const hint = $('#hint-where');
+    hint.hidden = !!b || !!free;
+    hint.textContent = '책장이 다 찼어. 책상에 올려 두거나, 꾸미기에서 책장을 하나 더 놓을 수 있어.';
+
+    if (b) {
+      const list = shown(b.where);
+      const i = list.findIndex(x => x.id === b.id);
+      $('#book-prev').disabled = i <= 0;
+      $('#book-next').disabled = i >= list.length - 1;
+      const move = $('#book-move');
+      if (b.where === 'desk') { move.textContent = free ? '책장에 꽂기' : '빈 책장이 없어'; move.disabled = !free; }
+      else { move.textContent = '책상으로 빼기'; move.disabled = false; }
+    }
+
+    setTitleError(false);
+    updatePreview();
+    if (!dlgBook.open) dlgBook.showModal();
+    if (!b) F('title').focus();
+  }
+
+  function stepBook(dir) {
+    if (!editing) return;
+    const list = shown(editing.where);
+    const next = list[list.findIndex(x => x.id === editing.id) + dir];
+    if (next) openBook(next.id);
+  }
+
+  /* ---------- 책 찾기 ---------- */
+  // 책 정보를 받아 오는 곳. 지금은 Open Library다(열쇠 없이 되지만 한국 책은 적다).
+  // 자료처를 바꿀 때는 이 함수만 바꾸면 된다. 돌려주는 모양: { title, author, pages, year, isbn, src }
+  async function searchBooks(q) {
+    const url = 'https://openlibrary.org/search.json?limit=8&fields='
+      + encodeURIComponent('title,author_name,number_of_pages_median,isbn,first_publish_year') + '&q=' + encodeURIComponent(q);
+    const ctl = new AbortController();
+    const off = setTimeout(() => ctl.abort(), 12000);
+    try {
+      const r = await fetch(url, { signal: ctl.signal });
+      if (!r.ok) throw new Error('http ' + r.status);
+      const j = await r.json();
+      return (Array.isArray(j.docs) ? j.docs : []).map(d => {
+        const isbns = Array.isArray(d.isbn) ? d.isbn.map(String) : [];
+        return {
+          title: String(d.title || '').trim().slice(0, 80),
+          author: (Array.isArray(d.author_name) ? d.author_name : []).slice(0, 2).join(', ').slice(0, 60),
+          pages: d.number_of_pages_median > 0 ? Math.min(3000, Math.round(d.number_of_pages_median)) : null,
+          year: Number.isInteger(d.first_publish_year) ? d.first_publish_year : null,
+          isbn: isbns.find(x => /^\d{13}$/.test(x)) || isbns.find(x => /^\d{9}[\dXx]$/.test(x)) || '',
+          src: 'ol',
+        };
+      }).filter(x => x.title);
+    } finally { clearTimeout(off); }
+  }
+
+  let picked = null;   // 찾아서 고른 책(제목을 손으로 바꾸면 버린다)
+  let findSeq = 0;
+  function resetFind() {
+    picked = null;
+    findSeq++;
+    $('#find-q').value = '';
+    $('#find-list').hidden = true;
+    $('#find-list').replaceChildren();
+    $('#find-go').disabled = false;
+  }
+  async function runFind() {
+    const q = $('#find-q').value.trim();
+    const list = $('#find-list');
+    if (q.length < 2) { list.hidden = false; list.replaceChildren(el('li', { class: 'find__msg' }, '두 글자 넘게 적어 줘.')); return; }
+    const my = ++findSeq;
+    $('#find-go').disabled = true;
+    list.hidden = false;
+    list.replaceChildren(el('li', { class: 'find__msg' }, '찾는 중이야.'));
+    let found = null;
+    try { found = await searchBooks(q); } catch (e) { found = null; }
+    if (my !== findSeq) return; // 그사이 창을 닫았거나 다시 찾았다
+    $('#find-go').disabled = false;
+    if (!found) { list.replaceChildren(el('li', { class: 'find__msg' }, '지금은 찾을 수 없어. 아래에 직접 적어도 돼.')); return; }
+    if (!found.length) { list.replaceChildren(el('li', { class: 'find__msg' }, '못 찾았어. 아래에 직접 적어도 돼.')); return; }
+    list.replaceChildren(...found.map(x => {
+      const btn = el('button', { type: 'button', class: 'find__item' },
+        el('b', null, x.title),
+        el('span', null, [x.author, x.year, x.pages ? `${num(x.pages)}쪽` : ''].filter(Boolean).join(' · ') || '지은이 모름'));
+      btn.addEventListener('click', () => {
+        picked = x;
+        F('title').value = x.title;
+        F('author').value = x.author;
+        if (x.pages) F('pages').value = x.pages;
+        setTitleError(false);
+        list.hidden = true;
+        $('#book-status').textContent = '찾은 책으로 채웠어. 틀린 데가 있으면 고쳐 줘.';
+        updatePreview();
+      });
+      return el('li', null, btn);
+    }));
+  }
+  $('#find-go').addEventListener('click', runFind);
+  $('#find-q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runFind(); } }); // 엔터로 책이 꽂히지 않게
+
+  function submitBook(again) {
+    const title = F('title').value.trim();
+    if (!title) { setTitleError(true); F('title').focus(); return; }
+    const p = parseInt(F('pages').value, 10);
+    const data = {
+      title,
+      author: F('author').value.trim(),
+      pages: p > 0 ? Math.min(3000, p) : null,
+      read: F('read').value || today(),
+      color: F('color').value || 'auto',
+      memo: F('memo').value.trim(),
+      rating: formRating,
+      reading: F('reading').checked,
+    };
+    // 찾아서 고른 책이면 번호를 함께 적어 둔다. 제목을 손으로 바꿨으면 뗀다.
+    const from = picked && picked.title === title ? picked : editing && editing.title === title ? editing : null;
+    data.isbn = from ? from.isbn || '' : '';
+    data.src = from ? from.src || '' : '';
+    let where = F('where').value || 'desk';
+    let fell = false;
+    const keepsSpot = editing && editing.where === where;
+    if (where !== 'desk' && !keepsSpot && count(where) >= CAP) { where = 'desk'; fell = true; }
+
+    if (editing) {
+      const b = editing;
+      const moved = b.where !== where;
+      Object.assign(b, data);
+      if (!b.reading) b.at = null;
+      if (moved) { b.where = where; b.pos = nextPos(); }
+      save();
+      dlgBook.close();
+      render(moved ? new Map([[b.id, 120]]) : null);
+      if (moved) { goZone(where); announce(b, fell); }
+      return;
+    }
+
+    const b = { id: uid(), n: ++state.seq, ...data, sec: 0, at: null, review: '', quotes: [], where, pos: nextPos(), sample: false };
+    state.books.push(b);
+    save();
+    if (where === 'desk' && !firstFree()) fell = true; // 책장이 전부 차서 책상으로 간 경우
+    if (again) {
+      render(new Map([[b.id, 0]]));
+      $('#book-status').textContent = `${b.title}, ${placeName(where)}에 ${where === 'desk' ? '올려 뒀어' : '꽂았어'}. 다음 책을 적어 줘.`;
+      const keepWhere = where !== 'desk' && count(where) >= CAP ? firstFree() || 'desk' : where;
+      fillWhere(null);
+      F('where').value = keepWhere;
+      $('#hint-where').hidden = !!firstFree();
+      F('title').value = ''; F('author').value = ''; F('pages').value = ''; F('memo').value = '';
+      F('color').value = 'auto';
+      updatePreview();
+      F('title').focus();
+    } else {
+      dlgBook.close();
+      render(new Map([[b.id, 180]]));
+      goZone(where);
+      announce(b, fell);
+    }
+  }
+
+  /* ---------- 책 펼치기: 느낀 점과 좋아하는 문구 ---------- */
+
+  const dlgPages = $('#dlg-pages');
+  let pagesId = null;
+
+  function openPages(id) {
+    const b = state.books.find(b => b.id === id);
+    if (!b) return;
+    pagesId = id;
+    const s = spec(b);
+    const sp = $('#spread');
+    sp.style.setProperty('--c', s.c);
+    sp.classList.toggle('is-serif', s.serif);
+    $('#pg-title').textContent = b.title;
+    $('#pg-author').textContent = b.author;
+    $('#pg-author').hidden = !b.author;
+    $('#pg-stamp').textContent = when(b);
+    $('#pg-facts').textContent = `${num(b.n)}번째 책${b.pages ? ` · ${num(b.pages)}쪽` : ''} · ${placeName(b.where)}`
+      + (b.reading && b.at ? ` · ${num(b.at)}쪽까지${b.pages ? `(${Math.min(100, Math.round(b.at / b.pages * 100))}%)` : ''}` : '')
+      + (b.sec ? ` · 읽은 시간 ${span(b.sec)}` : '');
+    $('#pg-memo').textContent = b.memo;
+    $('#pg-memo').hidden = !b.memo;
+    // 별점: 내 책은 눌러서 매기고, 남의 책은 매긴 것만 보인다
+    $('#pg-rate').hidden = !!visiting && !b.rating;
+    $('#pg-stars').replaceChildren(starRow(b.rating || 0, 'pg-rating', visiting ? null : v => {
+      b.rating = v;
+      save();
+      render();
+    }));
+
+    const ro = !!visiting;
+    $('#pg-review-wrap').hidden = ro;
+    $('#pg-quoteform').hidden = ro;
+    $('#pg-edit').hidden = ro;
+    $('#pg-go').hidden = ro;
+    const timing = !ro && !!home.timer && home.timer.id === b.id;
+    $('#pg-read').textContent = timing ? '시간 재는 중' : '이 책 읽기';
+    $('#pg-read').disabled = timing;
+    $('#pg-done').hidden = !b.reading;
+    $('#pg-review').value = b.review;
+    const read = $('#pg-review-read');
+    read.hidden = !ro;
+    read.textContent = b.review || '남긴 글이 없어.';
+    read.classList.toggle('is-none', !b.review);
+    renderQuotes(b);
+
+    const list = shown(b.where);
+    const i = list.findIndex(x => x.id === b.id);
+    $('#pg-prev').disabled = i <= 0;
+    $('#pg-next').disabled = i >= list.length - 1;
+    if (!dlgPages.open) dlgPages.showModal();
+  }
+
+  function renderQuotes(b) {
+    const ro = !!visiting;
+    const ul = $('#pg-quotes');
+    ul.replaceChildren(...b.quotes.map((q, i) => el('li', null,
+      el('p', null, q.text),
+      el('span', { class: 'quotes__page' }, q.page ? `${num(q.page)}쪽` : ''),
+      !ro && el('button', { type: 'button', class: 'iconbtn', 'data-quote-del': String(i), 'aria-label': '이 문구 지우기' }, icon('M5 5l10 10M15 5L5 15')))));
+    $('#pg-noquote').hidden = b.quotes.length > 0;
+    $('#pg-noquote').textContent = ro ? '남긴 문구가 없어.' : '아직 남긴 문구가 없어.';
+  }
+
+  function stepPages(dir) {
+    const b = state.books.find(b => b.id === pagesId);
+    if (!b) return;
+    const list = shown(b.where);
+    const next = list[list.findIndex(x => x.id === b.id) + dir];
+    if (next) openPages(next.id);
+  }
+
+  $('#pg-review').addEventListener('input', e => {
+    const b = state.books.find(b => b.id === pagesId);
+    if (!b || visiting) return;
+    b.review = e.target.value.slice(0, 2000);
+    save();
+  });
+  $('#pg-quoteform').addEventListener('submit', e => {
+    e.preventDefault();
+    const b = state.books.find(b => b.id === pagesId);
+    if (!b || visiting) return;
+    const f = e.target.elements;
+    const text = f.namedItem('text').value.trim();
+    if (!text) { f.namedItem('text').focus(); return; }
+    if (b.quotes.length >= 30) return;
+    const page = parseInt(f.namedItem('page').value, 10);
+    b.quotes.push({ text: text.slice(0, 300), page: page > 0 ? Math.min(3000, page) : null });
+    save();
+    f.namedItem('text').value = '';
+    f.namedItem('page').value = '';
+    renderQuotes(b);
+    f.namedItem('text').focus();
+  });
+  $('#pg-prev').addEventListener('click', () => stepPages(-1));
+  $('#pg-next').addEventListener('click', () => stepPages(1));
+  dlgPages.addEventListener('close', () => { pagesId = null; });
+
+  /* ---------- 동네: 문으로 나가 남의 집을 구경한다 ---------- */
+
+  const dlgTown = $('#dlg-town');
+
+  // 예시 이웃의 집을 만든다. 책은 예시 목록에서, 읽은 날은 지어낸 값이다.
+  function houseOf(n) {
+    let d = new Date(2024, 2, 3);
+    const books = n.pick.map((k, i) => {
+      const [title, author, pages] = SAMPLE[k];
+      d = new Date(d.getTime() + (20 + hash(title + n.id) % 40) * 864e5);
+      const onDesk = i >= n.pick.length - 2;
+      return { id: `${n.id}-${k}`, n: i + 1, title, author, pages, read: iso(d > new Date() ? new Date() : d), color: 'auto', memo: '', rating: [0, 3, 4, 4, 5, 5][hash(title + n.id + 'r') % 6], review: n.reviews[k] || '', quotes: [], where: onDesk ? 'desk' : 'c1', pos: i, sample: true };
+    });
+    const h = normalize({
+      room: { name: n.name, paint: n.paint, open: true, light: n.light || 'auto', items: n.items || {}, furnished: !!n.items },
+      cases: [{ id: 'c1', name: '책장 1', sort: 'added' }], books, seq: books.length,
+    });
+    h.readers = n.readers || []; // 저장하지 않는 값
+    return h;
+  }
+
+  function renderTown() {
+    const mine = el('li', null,
+      el('div', null, el('b', null, home.room.name), el('span', { class: 'houses__tag' }, '내 집'),
+        el('p', null, `책 ${num(home.books.length)}권 · 지금 ${home.room.open ? '누구나 구경' : '나만 보기'}`)),
+      visiting || inTown ? el('button', { type: 'button', class: 'btn btn--primary', 'data-act': 'go-home' }, '들어가기')
+        : el('span', { class: 'houses__here' }, '여기 있어'));
+    const rows = NEIGHBORS.map(n => el('li', null,
+      el('div', null, el('b', null, n.name), el('span', { class: 'houses__tag' }, '예시'),
+        el('p', null, n.open ? `책 ${n.pick.length}권${n.word ? ` · ${n.word}` : ''}` : '나만 보기로 해 둔 집이야.')),
+      !n.open ? el('span', { class: 'houses__here' }, '들어갈 수 없어')
+        : visiting && !inTown && visiting.id === n.id ? el('span', { class: 'houses__here' }, '여기 있어')
+        : el('button', { type: 'button', class: 'btn', 'data-visit': n.id }, '들어가기')));
+    $('#houses').replaceChildren(mine, ...rows);
+  }
+
+  // 문 밖 마을로 나간다
+  // 문을 지날 때 잠깐 어두워졌다 밝아진다
+  function fade(fn) {
+    const v = $('#veil');
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { fn(); return; }
+    v.classList.add('is-on');
+    setTimeout(() => { fn(); setTimeout(() => v.classList.remove('is-on'), 240); }, 190);
+  }
+  const goTown = () => fade(goTownNow);
+  const enterHouse = (next, who) => fade(() => enterHouseNow(next, who));
+
+  function goTownNow() {
+    const from = visiting ? visiting.id : 'me';
+    state = home;
+    visiting = null;
+    inTown = true;
+    focus = null;
+    if (dlgTown.open) dlgTown.close();
+    applyPaint();
+    render();
+    setHint();
+    if (window.Room3D) window.Room3D.town(from);
+  }
+
+  // 마을에서 집 문으로 걸어 들어갔다
+  function enterById(id) {
+    if (id === 'me') { enterHouse(home, null); slip({ text: '내 집에 들어왔어.' }); }
+    else visit(id);
+  }
+
+  function enterHouseNow(next, who) {
+    state = next;
+    visiting = who;
+    inTown = false;
+    focus = null;
+    if (dlgTown.open) dlgTown.close();
+    applyPaint();
+    if (window.Room3D) window.Room3D.enter();
+    render();
+    setHint();
+  }
+
+  function visit(id) {
+    const n = NEIGHBORS.find(n => n.id === id);
+    if (!n) return;
+    if (!n.open) { slip({ text: `${n.name}: 나만 보기로 해 둔 집이라 들어갈 수 없어.` }); return; }
+    enterHouse(houseOf(n), { id: n.id, name: n.name });
+    slip({ text: `${n.name}에 들어왔어. 구경만 할 수 있어.` });
+  }
+
+  function goHome() {
+    if (!visiting && !inTown) return;
+    enterHouse(home, null);
+    slip({ text: '내 집으로 돌아왔어.' });
+  }
+
+  /* ---------- 예시, 책장 ---------- */
+
+  function fillSample() {
+    if (visiting) return;
+    const fresh = new Map();
+    const now = new Date();
+    let d = new Date(2024, 0, 14);
+    SAMPLE.forEach(([title, author, pages], i) => {
+      d = new Date(d.getTime() + (18 + hash(title) % 17) * 864e5);
+      if (d > now) d = now;
+      const onDesk = i >= SAMPLE.length - 4;
+      const where = onDesk ? 'desk' : firstFree() || 'desk';
+      const b = { id: uid(), n: ++state.seq, title, author, pages, read: iso(d), color: 'auto', memo: '', rating: 3 + hash(title + 'r') % 3, review: '', quotes: [], where, pos: nextPos(), sample: true };
+      state.books.push(b);
+      fresh.set(b.id, 60 + i * 28);
+    });
+    save();
+    render(fresh);
+    goZone(state.cases[0].id);
+  }
+
+  function addCase() {
+    if (visiting || state.cases.length >= 30) return;
+    let n = state.cases.length + 1;
+    while (state.cases.some(c => c.name === `책장 ${n}`)) n++;
+    const c = { id: 'c' + uid(), name: `책장 ${n}`, sort: 'added' };
+    const spot = window.Room3D && window.Room3D.moreSpot(); // 점선으로 보이던 빈자리에 놓는다
+    if (spot) c.at = spot;
+    state.cases.push(c);
+    save();
+    render();
+    if ($('#dlg-decor').open) renderDecor();
+    else { goZone(c.id); slip({ text: `${c.name}을 놓았어. 지금은 시제품이라 그냥 놓을 수 있어.` }); }
+  }
+
+  /* ---------- 읽는 시간 재기 ---------- */
+  // home.timer: { id 책, acc 지금까지 잰 초, t0 다시 재기 시작한 때(멈춰 있으면 null) }
+  // 창을 닫았다 열면 멈춘 채로 이어 받는다. 닫혀 있던 동안은 세지 않는다.
+  const dlgRead = $('#dlg-read');
+  const dlgStop = $('#dlg-stop');
+  const timerSec = () => { const t = home.timer; return t ? t.acc + (t.t0 ? (Date.now() - t.t0) / 1000 : 0) : 0; };
+  const timerBook = () => (home.timer ? home.books.find(b => b.id === home.timer.id) || null : null);
+  const saveHome = () => { try { localStorage.setItem(KEY, JSON.stringify(home)); } catch (e) { /* 저장 못 하는 브라우저 */ } };
+  // 캐릭터를 책상 의자에 앉히거나 일으킨다(내 집 안에 있을 때만)
+  // show: 책을 들고 와서 앉는 장면을 보여 준다(읽기를 처음 시작할 때만)
+  const sit = (on, show) => {
+    if (!window.Room3D || !window.Room3D.read) return;
+    const b = timerBook();
+    const ok = window.Room3D.read(!!on && !inTown, { color: b ? spec(b).c : null, show: !!show });
+    document.documentElement.classList.toggle('is-seated', !!window.Room3D.seated);
+    // 앉을 소파가 없으면 서서 읽는다(시간은 그대로 간다)
+    if (on && show && !ok && !inTown) {
+      slip({ text: visiting ? '빈 소파가 없어서 서서 읽어. 시간은 그대로 가.' : '앉을 소파가 없어서 서서 읽어. 꾸미기의 가구 들이기에서 안락의자를 들이면 거기 앉아.' });
+    }
+  };
+  // 이 방에서 책 읽는 사람 수
+  document.addEventListener('room:readers', e => {
+    const n = e.detail | 0;
+    $('#readers').hidden = n < 1;
+    $('#readers-text').textContent = `지금 이 방에서 책 읽는 사람 ${n}명`;
+  });
+  document.addEventListener('room:stand', () => document.documentElement.classList.remove('is-seated'));
+  document.addEventListener('room:cine', e => document.documentElement.classList.toggle('is-cine', !!e.detail));
+
+  function renderRead() {
+    const t = home.timer, b = timerBook();
+    const on = !!(t && b);
+    $('#readbar').hidden = !on;
+    document.documentElement.classList.toggle('is-reading', on);
+    if (!on) return;
+    $('#read-title').textContent = b.title;
+    $('#read-state').textContent = t.t0 ? '읽는 중' : '잠깐 멈춤';
+    $('#read-clock').textContent = clock(timerSec());
+    $('#read-pause').textContent = t.t0 ? '잠깐 멈춤' : '이어서 읽기';
+  }
+
+  let ticker = 0, kept = 0;
+  function tickOn() {
+    clearInterval(ticker);
+    ticker = setInterval(() => {
+      const t = home.timer;
+      if (!t) { clearInterval(ticker); return; }
+      if (!t.t0) return;
+      $('#read-clock').textContent = clock(timerSec());
+      if (Date.now() - kept > 10000) { // 창이 갑자기 닫혀도 남게 가끔 적어 둔다
+        kept = Date.now();
+        t.acc = timerSec();
+        t.t0 = Date.now();
+        saveHome();
+      }
+    }, 1000);
+  }
+
+  function startRead(id) {
+    const b = home.books.find(b => b.id === id);
+    if (!b) return;
+    const t = home.timer;
+    if (t && t.id !== id && timerBook()) { openStop(); return; } // 다른 책을 재던 중이면 그것부터 정리한다
+    home.timer = { id, acc: t && t.id === id ? timerSec() : 0, t0: Date.now() };
+    saveHome();
+    renderRead();
+    tickOn();
+    if (inTown) sit(true);
+    else fade(() => sit(true, true)); // 화면이 바뀌면서 책을 들고 와 소파에 앉는다(남의 집에서도)
+  }
+
+  function pauseRead() {
+    const t = home.timer;
+    if (!t) return;
+    if (t.t0) { t.acc = timerSec(); t.t0 = null; sit(false); }
+    else { t.t0 = Date.now(); tickOn(); sit(true); }
+    saveHome();
+    renderRead();
+  }
+
+  // 그만 읽기: 멈춰 두고, 어디까지 읽었는지 묻는다
+  function openStop() {
+    const t = home.timer, b = timerBook();
+    if (!t || !b) { home.timer = null; renderRead(); return; }
+    if (t.t0) { t.acc = timerSec(); t.t0 = null; saveHome(); renderRead(); sit(false); }
+    $('#stop-sum').textContent = `${b.title}, ${span(t.acc)} 읽었어.`;
+    $('#stop-at-wrap').hidden = !b.reading;
+    const inp = $('#stop-at');
+    inp.value = b.at || '';
+    inp.max = b.pages || 3000;
+    $('#stop-of').textContent = b.pages ? `전체 ${num(b.pages)}쪽` : '';
+    if (!dlgStop.open) dlgStop.showModal();
+  }
+
+  function stopRead(keep) {
+    const t = home.timer, b = timerBook();
+    home.timer = null;
+    let text = '이번에 잰 시간은 적지 않았어.';
+    if (t && b && keep) {
+      const sec = Math.round(t.acc);
+      const d = today();
+      b.sec = (b.sec || 0) + sec;
+      home.days[d] = (home.days[d] || 0) + sec;
+      const at = parseInt($('#stop-at').value, 10);
+      if (b.reading && at > 0) b.at = Math.min(b.pages || 3000, at);
+      text = `${span(sec)} 읽었어. 오늘은 모두 ${span(home.days[d])}.`;
+      if (b.reading && b.pages && b.at >= b.pages) text += ' 끝까지 읽었으면 책을 펼쳐서 "다 읽었어"를 눌러 줘.';
+    }
+    saveHome();
+    if (dlgStop.open) dlgStop.close();
+    renderRead();
+    sit(false);
+    render();
+    slip({ text });
+  }
+
+  // 책 읽기 창: 어느 책을 읽을지 고른다
+  function openRead() {
+    if (home.timer && timerBook()) { slip({ text: '지금 시간을 재는 책이 있어. 위쪽 막대에서 멈추거나 그만 읽을 수 있어.' }); return; }
+    const newest = (a, b) => b.pos - a.pos;
+    const reading = home.books.filter(b => b.reading).sort(newest);
+    const rest = home.books.filter(b => !b.reading).sort(newest).slice(0, 300);
+    const opt = b => el('option', { value: b.id }, b.title);
+    const sel = $('#read-book');
+    sel.replaceChildren();
+    if (reading.length) sel.append(el('optgroup', { label: '읽는 중인 책' }, ...reading.map(opt)));
+    if (rest.length) sel.append(el('optgroup', { label: '다 읽은 책(다시 읽기)' }, ...rest.map(opt)));
+    const none = !home.books.length;
+    $('#read-pick').hidden = none;
+    $('#read-none').hidden = !none;
+    $('#read-go').disabled = none;
+    dlgRead.showModal();
+  }
+
+  // 읽는 중이던 책을 다 읽었다: 오늘 날짜를 찍고, 책상에 있었으면 책장으로 옮긴다
+  function finishBook(b) {
+    if (!b || visiting || !b.reading) return;
+    if (home.timer && home.timer.id === b.id) { dlgPages.close(); openStop(); return; } // 재던 시간부터 정리한다
+    b.reading = false;
+    b.read = today();
+    b.at = null;
+    let moved = false;
+    if (b.where === 'desk') {
+      const free = firstFree();
+      if (free) { b.where = free; b.pos = nextPos(); moved = true; }
+    }
+    save();
+    dlgPages.close();
+    render(new Map([[b.id, 120]]));
+    if (moved) goZone(b.where);
+    announce(b, false);
+  }
+
+  $('#read-go').addEventListener('click', () => { const id = $('#read-book').value; dlgRead.close(); startRead(id); });
+  $('#read-new').addEventListener('click', () => { dlgRead.close(); openBook(null, 'desk', true); });
+  $('#stop-keep').addEventListener('click', () => stopRead(true));
+  $('#stop-drop').addEventListener('click', () => stopRead(false));
+  $('#stop-more').addEventListener('click', () => { dlgStop.close(); pauseRead(); });
+  $('#pg-read').addEventListener('click', () => { const id = pagesId; dlgPages.close(); startRead(id); });
+  $('#pg-done').addEventListener('click', () => finishBook(state.books.find(b => b.id === pagesId)));
+  renderRead();
+  if (home.timer) tickOn();
+
+  /* ---------- 기록 창 ---------- */
+
+  const dlgLog = $('#dlg-log');
+  let logSort = { key: 'n', dir: -1 };
+
+  function renderLog() {
+    const books = [...state.books];
+    const { key, dir } = logSort;
+    books.sort((a, b) => {
+      let r;
+      if (key === 'title' || key === 'author') r = ko.compare(a[key], b[key]);
+      else if (key === 'read') r = a.read < b.read ? -1 : a.read > b.read ? 1 : 0;
+      else r = (a[key] || 0) - (b[key] || 0);
+      return (r || a.n - b.n) * dir;
+    });
+
+    const done = books.filter(b => !b.reading);
+    const pages = done.reduce((s, b) => s + (b.pages || 0), 0);
+    const first = done.reduce((m, b) => (!m || b.read < m ? b.read : m), '');
+    const secs = books.reduce((s, b) => s + (b.sec || 0), 0);
+    const sum = [];
+    if (done.length) sum.push(`읽은 책 ${num(done.length)}권${pages ? `, ${num(pages)}쪽` : ''}. 가장 먼저 다 읽은 날은 ${fmtDate(first)}.`);
+    if (books.length > done.length) sum.push(`읽는 중인 책 ${num(books.length - done.length)}권.`);
+    const todaySec = state.days ? state.days[today()] || 0 : 0;
+    if (secs) sum.push(`잰 시간은 모두 ${span(secs)}${todaySec ? `, 오늘은 ${span(todaySec)}` : ''}.`);
+    $('#log-sum').textContent = sum.join(' ');
+    $('#log-empty').hidden = !!books.length;
+    $('#log-wrap').hidden = !books.length;
+
+    $$('#dlg-log th').forEach(th => {
+      const b = $('button', th);
+      if (b && b.dataset.sort === key) th.setAttribute('aria-sort', dir > 0 ? 'ascending' : 'descending');
+      else th.removeAttribute('aria-sort');
+    });
+
+    $('#log-body').replaceChildren(...books.map(b => el('tr', null,
+      el('td', { class: 'no num' }, pad3(b.n)),
+      el('td', null, el('button', { type: 'button', class: 'link', 'data-open': b.id }, b.title)),
+      el('td', { class: 'num rate' }, b.rating ? `★ ${b.rating}` : '–'),
+      el('td', { class: 'opt' }, b.author || '–'),
+      el('td', { class: 'opt num' }, b.pages ? num(b.pages) : '–'),
+      el('td', { class: 'date' }, when(b)),
+      el('td', { class: 'opt' }, placeName(b.where)))));
+
+    const legend = $('#log-legend');
+    const years = [...new Set(books.map(b => b.read.slice(0, 4)))].sort();
+    legend.hidden = !years.length;
+    legend.replaceChildren('책등 라벨의 색 띠는 다 읽은 해를 뜻해.', ...years.flatMap(y => {
+      const chip = el('span', { class: 'log__band', 'aria-hidden': 'true' });
+      chip.style.setProperty('--band', BANDS[+y % BANDS.length]);
+      return [chip, y];
+    }));
+  }
+
+  function exportFile() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
+    const a = el('a', { href: url, download: `book-room-${today()}.json` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  async function importFile(file) {
+    let data;
+    try { data = JSON.parse(await file.text()); } catch (e) { data = null; }
+    if (!data || typeof data !== 'object' || !Array.isArray(data.books)) {
+      await ask('이 파일은 읽을 수 없어', '여기서 "파일로 내보내기"로 받은 파일인지 확인해 줘. 지금 기록은 그대로 있어.', '알겠어', true);
+      return;
+    }
+    const next = normalize(data);
+    const ok = await ask('기록을 바꿀까?', `지금 있는 책 ${num(state.books.length)}권이 파일에 든 ${num(next.books.length)}권으로 바뀌어.`, '바꾸기');
+    if (!ok) return;
+    state = next;
+    home = state;
+    lastPos = state.books.reduce((m, b) => Math.max(m, b.pos), 0);
+    save();
+    applyPaint();
+    render();
+    renderLog();
+  }
+
+  /* ---------- 꾸미기 창 ---------- */
+
+  const dlgDecor = $('#dlg-decor');
+
+  function buildPaints() {
+    const box = $('#sw-paint');
+    PAINTS.forEach(p => {
+      const chip = el('i');
+      chip.style.setProperty('--p1', p.wall);
+      chip.style.setProperty('--p2', '#c0915f');
+      box.append(el('label', null, el('input', { type: 'radio', name: 'paint', value: p.id }), chip, p.name));
+    });
+  }
+
+  function buildAvatars() {
+    $('#sw-avatar').append(...AVATARS.map((key, i) => el('label', null,
+      el('input', { type: 'radio', name: 'avatar', value: key, 'aria-label': `캐릭터 ${i + 1}` }),
+      el('img', { src: `models/people/previews/character-${key}.png`, alt: '', width: 48, height: 48 }))));
+  }
+
+  function renderDecor() {
+    $$('#sw-avatar input').forEach(i => { i.checked = i.value === state.room.avatar; });
+    $$('input[name="light"]').forEach(i => { i.checked = i.value === (state.room.light || 'auto'); });
+    $$('input[name="size"]').forEach(i => { i.checked = i.value === (state.room.size || 'm'); });
+    $('#in-room-name').value = state.room.name;
+    $$('#sw-paint input').forEach(i => { i.checked = i.value === state.room.paint; });
+    $$('input[name="open"]').forEach(i => { i.checked = (i.value === 'yes') === !!state.room.open; });
+    $('#caselist').replaceChildren(...state.cases.map(c => {
+      const del = el('button', { type: 'button', class: 'btn btn--danger', 'data-case-del': c.id }, '치우기');
+      del.disabled = state.cases.length === 1;
+      return el('li', null,
+        el('input', { value: c.name, maxlength: 20, 'aria-label': `${c.name} 이름`, 'data-case-name': c.id, autocomplete: 'off' }),
+        el('span', { class: 'n' }, `${count(c.id)}/${CAP}`),
+        del);
+    }));
+    $('[data-act="add-case"]', dlgDecor).disabled = state.cases.length >= 30;
+  }
+
+  async function removeCase(id) {
+    const c = state.cases.find(c => c.id === id);
+    if (!c || state.cases.length === 1) return;
+    const n = count(id);
+    if (n) {
+      const ok = await ask('이 책장을 치울까?', `${c.name}에 꽂힌 책 ${n}권은 책상으로 옮겨져. 기록은 지워지지 않아.`, '치우기');
+      if (!ok) return;
+      inPlace(id).forEach(b => { b.where = 'desk'; b.pos = nextPos(); });
+    }
+    state.cases = state.cases.filter(c => c.id !== id);
+    save();
+    render();
+    renderDecor();
+  }
+
+  /* ---------- 이벤트 ---------- */
+
+  // 남의 집에서는 막는 것
+  const EDITS = new Set(['add', 'sample', 'add-case', 'clear-sample', 'clear-all', 'focus-add', 'decor', 'export', 'edit-book', 'edit']);
+
+  const ACTS = {
+    add: () => openBook(null),
+    log: () => { renderLog(); dlgLog.showModal(); },
+    read: openRead,
+    'read-pause': pauseRead,
+    'read-stop': openStop,
+    'read-open': () => { if (home.timer && !visiting && !inTown) openPages(home.timer.id); },
+    decor: () => { renderDecor(); dlgDecor.showModal(); },
+    sample: fillSample,
+    walk: () => goZone(null),
+    act: () => { if (window.Room3D) window.Room3D.act(); },
+    edit: () => { if (dlgDecor.open) dlgDecor.close(); if (window.Room3D) window.Room3D.edit(true); },
+    rotate: () => { if (window.Room3D) window.Room3D.rotate(); },
+    remove: () => { if (window.Room3D) window.Room3D.removePicked(); },
+    shop: () => $('#dlg-shop').showModal(),
+    'edit-done': () => { if (window.Room3D) window.Room3D.edit(false); },
+    zoom: () => { if (window.Room3D) window.Room3D.zoom(); },
+    view: () => { if (window.Room3D) window.Room3D.setView(window.Room3D.view === '3p' ? '1p' : '3p'); },
+    town: goTown,
+    houses: () => { renderTown(); dlgTown.showModal(); },
+    'go-home': goHome,
+    'edit-book': () => { const id = pagesId; dlgPages.close(); openBook(id); },
+    'focus-prev': () => stepZone(-1),
+    'focus-next': () => stepZone(1),
+    'focus-add': () => openBook(null, focus),
+    'add-case': addCase,
+    export: exportFile,
+    'clear-sample': () => {
+      state.books = state.books.filter(b => !b.sample);
+      save();
+      render();
+      slip({ text: '예시 책을 치웠어.' });
+    },
+    'clear-all': async () => {
+      const ok = await ask('전부 지울까?', `책 ${num(state.books.length)}권과 책장 구성이 지워지고, 되돌릴 수 없어. 남겨 두려면 먼저 파일로 내보내 줘.`, '전부 지우기');
+      if (!ok) return;
+      state = fresh();
+      home = state;
+      lastPos = 0;
+      save();
+      applyPaint();
+      render();
+      renderLog();
+    },
+  };
+
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-act], [data-go], [data-close], [data-open], [data-sort], [data-case-del], [data-visit], [data-quote-del], [data-shop]');
+    if (!t) {
+      // 창 바깥(어두운 곳)을 누르면 닫는다
+      if (e.target instanceof HTMLDialogElement && e.target.id !== 'dlg-ask') e.target.close();
+      return;
+    }
+    const d = t.dataset;
+    if (d.close != null) t.closest('dialog').close();
+    else if (d.act) {
+      if (visiting && EDITS.has(d.act)) { slip({ text: '남의 집에서는 구경만 할 수 있어.' }); return; }
+      if (ACTS[d.act]) ACTS[d.act]();
+    }
+    else if (d.visit) visit(d.visit);
+    else if (d.shop) { $('#dlg-shop').close(); if (window.Room3D) window.Room3D.addItem(d.shop); }
+    else if (d.quoteDel) {
+      const b = state.books.find(b => b.id === pagesId);
+      if (!b || visiting) return;
+      b.quotes.splice(+d.quoteDel, 1);
+      save();
+      renderQuotes(b);
+    }
+    else if (d.go) goZone(d.go);
+    else if (d.open) { dlgLog.close(); openPages(d.open); }
+    else if (d.sort) {
+      logSort = { key: d.sort, dir: logSort.key === d.sort ? -logSort.dir : 1 };
+      renderLog();
+    }
+    else if (d.caseDel) removeCase(d.caseDel);
+  });
+
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.id === 'focus-sort') {
+      const c = state.cases.find(c => c.id === focus);
+      if (!c || visiting) return;
+      c.sort = t.value;
+      save();
+      render();
+    } else if (t.name === 'paint') {
+      state.room.paint = t.value;
+      save();
+      applyPaint();
+      render();
+    } else if (t.name === 'light' || t.name === 'size') {
+      state.room[t.name] = t.value;
+      save();
+      render();
+    } else if (t.name === 'avatar') {
+      state.room.avatar = t.value;
+      save();
+      if (window.Room3D) window.Room3D.setAvatar(t.value);
+    } else if (t.name === 'open') {
+      state.room.open = t.value === 'yes';
+      save();
+    } else if (t.dataset.caseName) {
+      const c = state.cases.find(c => c.id === t.dataset.caseName);
+      if (!c) return;
+      c.name = t.value.trim().slice(0, 20) || c.name;
+      t.value = c.name;
+      save();
+      render();
+    } else if (t.id === 'in-import') {
+      if (t.files[0]) importFile(t.files[0]);
+      t.value = '';
+    }
+  });
+
+  $('#in-room-name').addEventListener('input', e => {
+    state.room.name = e.target.value.trim().slice(0, 20) || '내 방';
+    save();
+    $('#room-name').textContent = state.room.name;
+  });
+
+  form.addEventListener('submit', e => { e.preventDefault(); submitBook(false); });
+  form.addEventListener('input', e => {
+    if (e.target === F('title') && e.target.value.trim()) setTitleError(false);
+    if (e.target === F('reading')) { // 읽는 중인 책은 다 읽은 날이 없고, 책상에 올려 둔다
+      F('read').disabled = e.target.checked;
+      if (e.target.checked && !editing) F('where').value = 'desk';
+    }
+    updatePreview();
+  });
+  $('#book-again').addEventListener('click', () => submitBook(true));
+  $('#book-prev').addEventListener('click', () => stepBook(-1));
+  $('#book-next').addEventListener('click', () => stepBook(1));
+  dlgBook.addEventListener('close', () => { editing = null; });
+
+  $('#book-move').addEventListener('click', () => {
+    const b = editing;
+    if (!b) return;
+    const to = b.where === 'desk' ? firstFree() : 'desk';
+    if (!to) return;
+    b.where = to;
+    b.pos = nextPos();
+    save();
+    dlgBook.close();
+    render(new Map([[b.id, 120]]));
+    goZone(to);
+    slip({ no: pad3(b.n), band: spec(b).band, text: to === 'desk' ? `${b.title}, 책상으로 뺐어.` : `${b.title}, ${placeName(to)}에 꽂았어.` });
+  });
+
+  $('#book-del').addEventListener('click', async () => {
+    const b = editing;
+    if (!b) return;
+    const ok = await ask('기록에서 지울까?', `${b.title}의 기록이 지워지고, 되돌릴 수 없어. 책장에서만 빼려면 "책상으로 빼기"를 써 줘.`, '지우기');
+    if (!ok) return;
+    state.books = state.books.filter(x => x.id !== b.id);
+    save();
+    dlgBook.close();
+    render();
+    slip({ text: `${b.title}, 기록에서 지웠어.` });
+  });
+
+  // Esc: 가까이 보던 자리에서 물러난다
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape' && focus && !$('dialog[open]')) goZone(null);
+  });
+
+  // 3D 방(room3d.js)이 읽어 가는 것
+  window.BookRoom = {
+    CAP, ROW, ROWS, PILE, PAINTS, CATALOG, pad3, spec, shown, inPlace,
+    get state() { return state; },
+    get visiting() { return !!visiting; },
+    get avatar() { return home.room.avatar; },
+    // 지금 이 방에서 책 읽는 다른 사람들(예시 이웃 집에만 있다)
+    get readers() { return state.readers || []; },
+    // 내가 재고 있는 읽는 시간(초). 재는 게 없으면 null
+    get readSec() { return home.timer ? timerSec() : null; },
+    // 마을에 서 있는 집들. 내 집은 가운데쯤에 둔다.
+    get houses() {
+      const mine = { id: 'me', name: home.room.name, open: true, mine: true, paint: home.room.paint };
+      const rest = NEIGHBORS.map(n => ({ id: n.id, name: n.name, open: n.open, paint: n.paint || 'jade' }));
+      return [rest[0], mine, ...rest.slice(1)];
+    },
+  };
+
+  /* ---------- 시작 ---------- */
+
+  $('#focus-sort').append(...SORTS.map(([v, t]) => el('option', { value: v }, t)));
+  $('[data-act="sample"]').textContent = `예시 ${SAMPLE.length}권으로 채워 보기`;
+  buildSwatches();
+  buildPaints();
+  buildAvatars();
+  // 가구 들이기 창: 종류별로 묶어 보여 준다
+  [...new Set(CATALOG.map(c => c.group))].forEach(group => {
+    $('#shop').append(el('h3', null, group), el('div', { class: 'shop__grid' },
+      ...CATALOG.filter(c => c.group === group).map(c => el('button', { type: 'button', 'data-shop': c.k },
+        el('img', { src: `models/furn/thumbs/${c.k}.png`, alt: '', loading: 'lazy' }), el('span', null, c.name)))));
+  });
+  applyPaint();
+  render();
+})();

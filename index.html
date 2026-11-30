@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>책 꽂는 방</title>
+<meta name="description" content="읽은 책을 내 방 책장에 한 권씩 꽂아 두는 독서 기록.">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@700;800&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="app" id="app">
+  <main class="room" id="room">
+    <canvas id="view" aria-label="3D로 그린 내 방. 끌어서 둘러보고, 책장을 누르면 가까이 보여. 책 목록은 기록에서 볼 수 있어."></canvas>
+    <div class="tags" id="tags" aria-hidden="true"></div>
+    <p class="nogl" id="nogl" hidden>이 브라우저에서는 3D 방을 그릴 수 없어. 책 꽂기와 기록은 그대로 쓸 수 있어.</p>
+  </main>
+
+  <header class="hud hud--tl">
+    <div class="idcard">
+      <h1 class="idcard__name" id="room-name">내 방</h1>
+      <p class="idcard__count">읽은 책 <b id="count-books">0</b>권<span id="count-pages"></span></p>
+    </div>
+    <p class="notice notice--readers" id="readers" hidden><span id="readers-text"></span></p>
+    <nav class="zones" id="zones" aria-label="가까이 볼 자리"></nav>
+    <p class="notice" id="townbar" hidden>
+      <span>집 문으로 걸어가면 그 집에 들어가. 이웃 집은 예시야.</span>
+      <button type="button" class="link" data-act="go-home">내 집으로</button>
+    </p>
+    <p class="notice" id="visit" hidden>
+      <span>남의 집을 구경하는 중이야. 고칠 수는 없어. 예시 이웃이야.</span>
+      <button type="button" class="link" data-act="go-home">내 집으로</button>
+    </p>
+    <p class="notice" id="notice" hidden>
+      <span id="notice-text"></span>
+      <button type="button" class="link" data-act="clear-sample">예시 치우기</button>
+    </p>
+  </header>
+
+  <div class="actions hud">
+    <button type="button" class="btn" data-act="log">기록</button>
+    <button type="button" class="btn" data-act="decor">꾸미기</button>
+    <button type="button" class="btn btn--primary" data-act="add">
+      <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>책 꽂기
+    </button>
+  </div>
+
+  <div class="readbar hud" id="readbar" hidden>
+    <button type="button" class="readbar__book" data-act="read-open" aria-label="읽는 책 펼치기">
+      <span class="readbar__state" id="read-state">읽는 중</span>
+      <span class="readbar__title" id="read-title"></span>
+    </button>
+    <strong class="readbar__clock" id="read-clock" role="timer">00:00</strong>
+    <div class="readbar__btns">
+      <button type="button" class="btn" data-act="read-pause" id="read-pause">잠깐 멈춤</button>
+      <button type="button" class="btn btn--primary" data-act="read-stop">그만 읽기</button>
+    </div>
+  </div>
+  <div class="bars" aria-hidden="true"></div>
+
+  <div class="sidebtns hud">
+    <button type="button" class="btn" data-act="read">
+      <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5.6C8.4 4.4 6.2 4 3.5 4.2v10.6c2.7-.2 4.9.2 6.5 1.4 1.6-1.2 3.8-1.6 6.5-1.4V4.2c-2.7-.2-4.9.2-6.5 1.4zM10 5.6v10.6"/></svg>책 읽기
+    </button>
+    <button type="button" class="btn" data-act="view">
+      <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5z"/><circle cx="10" cy="10" r="2.2"/></svg><span id="view-label">1인칭으로</span>
+    </button>
+    <button type="button" class="btn" data-act="town">
+      <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 17V3.5h9V17M3.5 17h13M11.8 10.3h.01"/></svg>밖으로
+    </button>
+    <button type="button" class="btn" data-act="edit">
+      <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14M10 3l-2 2M10 3l2 2M10 17l-2-2M10 17l2-2M3 10l2-2M3 10l2 2M17 10l-2-2M17 10l-2 2"/></svg>가구 옮기기
+    </button>
+    <button type="button" class="btn" data-act="houses">
+      <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7h12M4 10.5h12M4 14h12"/></svg>집 목록
+    </button>
+  </div>
+
+  <div class="empty hud" id="empty" hidden>
+    <p>읽은 책을 한 권 꽂아 봐.<br>책장이 차는 게 보여.</p>
+    <div>
+      <button type="button" class="btn btn--primary" data-act="add">책 꽂기</button>
+      <button type="button" class="btn" data-act="sample">예시로 채워 보기</button>
+    </div>
+  </div>
+
+  <div class="focusbar hud" id="focusbar" hidden>
+    <button type="button" class="btn btn--quiet" data-act="walk">
+      <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M9 5l-5 5 5 5M4 10h12"/></svg>돌아다니기
+    </button>
+    <span class="focusbar__sep" aria-hidden="true"></span>
+    <button type="button" class="iconbtn" data-act="focus-prev" aria-label="앞 자리">
+      <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg>
+    </button>
+    <p class="focusbar__title" aria-live="polite"><b id="focus-name"></b><span id="focus-count"></span><span class="full" id="focus-full" hidden>꽉 참</span></p>
+    <button type="button" class="iconbtn" data-act="focus-next" aria-label="다음 자리">
+      <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>
+    </button>
+    <span class="focusbar__sep" aria-hidden="true"></span>
+    <button type="button" class="btn btn--quiet" data-act="zoom" id="focus-zoom">가까이 보기</button>
+    <label class="focusbar__sort" id="focus-sort-wrap">정리<select id="focus-sort"></select></label>
+    <button type="button" class="btn btn--primary" data-act="focus-add" id="focus-add">여기에 꽂기</button>
+  </div>
+
+  <div class="editbar hud" id="editbar" hidden>
+    <p id="edit-text" aria-live="polite">옮길 가구를 끌거나 눌러.</p>
+    <button type="button" class="btn" data-act="shop">들이기</button>
+    <button type="button" class="btn" data-act="rotate" disabled>돌리기</button>
+    <button type="button" class="btn" data-act="remove" disabled>빼기</button>
+    <button type="button" class="btn btn--primary" data-act="edit-done">다 됐어</button>
+  </div>
+
+  <button type="button" class="actbtn hud" id="actbtn" data-act="act" hidden>
+    <kbd>Space</kbd><span id="act-label"></span>
+  </button>
+  <p class="walkhint hud" id="walk-hint"></p>
+  <div class="stick" id="stick" aria-hidden="true"><i></i></div>
+  <div class="tip" id="tip" hidden></div>
+</div>
+
+<div class="veil" id="veil" aria-hidden="true"></div>
+
+<div class="slip" id="slip" role="status" aria-live="polite" inert>
+  <span class="slip__no" id="slip-no"></span>
+  <span class="slip__text" id="slip-text"></span>
+  <span class="stamp" id="slip-stamp"></span>
+  <button type="button" class="link" id="slip-act" hidden></button>
+</div>
+
+<!-- 책 꽂기, 책 고치기 -->
+<dialog class="dlg" id="dlg-book" aria-labelledby="book-h">
+  <form class="dlg__in" id="book-form" novalidate>
+    <header class="dlg__head">
+      <h2 id="book-h">책 꽂기</h2>
+      <button type="button" class="iconbtn" data-close aria-label="닫기">
+        <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </header>
+
+    <div class="dlg__body bookform">
+      <div class="preview" aria-hidden="true">
+        <div class="preview__shelf">
+          <i class="preview__ghost" style="--w:20;--ht:86"></i>
+          <i class="preview__ghost" style="--w:26;--ht:94"></i>
+          <span class="spine spine--preview" id="pv-spine">
+            <span class="spine__t" id="pv-title"></span>
+            <span class="spine__l"><span id="pv-no"></span></span>
+          </span>
+          <i class="preview__ghost" style="--w:18;--ht:80"></i>
+        </div>
+        <div class="preview__meta">
+          <span class="stamp" id="pv-stamp"></span>
+          <span class="preview__order" id="pv-order"></span>
+        </div>
+      </div>
+
+      <div class="fields">
+        <div class="find">
+          <label class="find__label" for="find-q">책 찾기</label>
+          <div class="find__row">
+            <input id="find-q" type="search" maxlength="80" autocomplete="off" enterkeyhint="search" placeholder="제목이나 지은이" aria-describedby="find-hint">
+            <button type="button" class="btn" id="find-go">찾기</button>
+          </div>
+          <ul class="find__list" id="find-list" hidden></ul>
+          <p class="find__hint" id="find-hint">고르면 제목, 지은이, 쪽수를 채워 줘. 찾는 말은 Open Library로 보내져. 한국 책은 아직 안 나오는 게 많아서, 없으면 아래에 직접 적으면 돼.</p>
+        </div>
+
+        <label class="f">
+          <span>제목</span>
+          <input name="title" maxlength="80" autocomplete="off" required aria-describedby="err-title">
+        </label>
+        <p class="err" id="err-title" hidden>제목을 적어 줘. 제목이 있어야 책등에 쓸 수 있어.</p>
+
+        <label class="f">
+          <span>지은이</span>
+          <input name="author" maxlength="60" autocomplete="off">
+        </label>
+
+        <div class="f2">
+          <label class="f">
+            <span>쪽수</span>
+            <input name="pages" type="number" inputmode="numeric" min="1" max="3000" aria-describedby="hint-pages">
+          </label>
+          <label class="f">
+            <span>다 읽은 날</span>
+            <input name="read" type="date">
+          </label>
+        </div>
+        <p class="hint" id="hint-pages">쪽수에 따라 책등 두께가 달라져. 모르면 비워 둬도 돼.</p>
+        <label class="check"><input type="checkbox" name="reading"><span>아직 읽는 중이야</span></label>
+
+        <fieldset class="f">
+          <legend>책등 색</legend>
+          <div class="sw" id="sw-cloth"></div>
+        </fieldset>
+
+        <label class="f">
+          <span>둘 곳</span>
+          <select name="where" aria-describedby="hint-where"></select>
+        </label>
+        <p class="hint" id="hint-where" hidden></p>
+
+        <fieldset class="f">
+          <legend>별점</legend>
+          <div id="book-stars"></div>
+        </fieldset>
+        <p class="hint">안 매겨도 돼. 같은 별을 한 번 더 누르면 지워져.</p>
+
+        <label class="f">
+          <span>한 줄 남기기</span>
+          <textarea name="memo" rows="2" maxlength="200"></textarea>
+        </label>
+      </div>
+    </div>
+
+    <footer class="dlg__foot">
+      <div class="dlg__foot-l" id="book-edit-tools" hidden>
+        <button type="button" class="iconbtn" id="book-prev" aria-label="앞의 책">
+          <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg>
+        </button>
+        <button type="button" class="iconbtn" id="book-next" aria-label="다음 책">
+          <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>
+        </button>
+        <button type="button" class="btn btn--quiet" id="book-move"></button>
+        <button type="button" class="btn btn--danger" id="book-del">기록에서 지우기</button>
+      </div>
+      <p class="dlg__status" id="book-status" role="status"></p>
+      <button type="button" class="btn" data-close>취소</button>
+      <button type="button" class="btn" id="book-again">꽂고 한 권 더</button>
+      <button type="submit" class="btn btn--primary" id="book-ok">꽂기</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- 기록 -->
+<dialog class="dlg dlg--wide" id="dlg-log" aria-labelledby="log-h">
+  <div class="dlg__in">
+    <header class="dlg__head">
+      <h2 id="log-h">기록</h2>
+      <button type="button" class="iconbtn" data-close aria-label="닫기">
+        <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </header>
+    <div class="dlg__body">
+      <p class="log__sum" id="log-sum"></p>
+      <div class="log__tools">
+        <button type="button" class="btn" data-act="export">파일로 내보내기</button>
+        <label class="btn" for="in-import">파일에서 불러오기</label>
+        <input type="file" id="in-import" accept="application/json,.json" class="sr">
+        <button type="button" class="btn btn--danger" data-act="clear-all">전부 지우기</button>
+      </div>
+      <p class="hint">기록은 지금 이 브라우저에만 저장돼. 브라우저 자료를 지우면 같이 지워지니까 가끔 파일로 내보내 둬.</p>
+      <p class="log__empty" id="log-empty" hidden>아직 꽂은 책이 없어.</p>
+      <div class="tablewrap" id="log-wrap">
+        <table class="log">
+          <thead>
+            <tr>
+              <th scope="col" class="num"><button type="button" data-sort="n">번호</button></th>
+              <th scope="col"><button type="button" data-sort="title">제목</button></th>
+              <th scope="col" class="num"><button type="button" data-sort="rating">별점</button></th>
+              <th scope="col" class="opt"><button type="button" data-sort="author">지은이</button></th>
+              <th scope="col" class="opt num"><button type="button" data-sort="pages">쪽수</button></th>
+              <th scope="col"><button type="button" data-sort="read">다 읽은 날</button></th>
+              <th scope="col" class="opt">있는 곳</th>
+            </tr>
+          </thead>
+          <tbody id="log-body"></tbody>
+        </table>
+      </div>
+      <p class="hint" id="log-legend"></p>
+    </div>
+  </div>
+</dialog>
+
+<!-- 꾸미기 -->
+<dialog class="dlg" id="dlg-decor" aria-labelledby="decor-h">
+  <div class="dlg__in">
+    <header class="dlg__head">
+      <h2 id="decor-h">꾸미기</h2>
+      <button type="button" class="iconbtn" data-close aria-label="닫기">
+        <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </header>
+    <div class="dlg__body">
+      <label class="f">
+        <span>방 이름</span>
+        <input id="in-room-name" maxlength="20" autocomplete="off">
+      </label>
+
+      <fieldset class="f">
+        <legend>캐릭터</legend>
+        <div class="avatars" id="sw-avatar"></div>
+      </fieldset>
+
+      <fieldset class="f">
+        <legend>벽 색</legend>
+        <div class="paints" id="sw-paint"></div>
+      </fieldset>
+
+      <fieldset class="f">
+        <legend>빛</legend>
+        <div class="choice">
+          <label><input type="radio" name="light" value="auto">시계 따라</label>
+          <label><input type="radio" name="light" value="day">늘 낮</label>
+          <label><input type="radio" name="light" value="night">늘 밤</label>
+        </div>
+      </fieldset>
+      <p class="hint">"시계 따라"는 이 기기의 시각을 따라 아침, 낮, 해 질 녘, 밤으로 바뀌어.</p>
+
+      <fieldset class="f">
+        <legend>방 크기</legend>
+        <div class="choice">
+          <label><input type="radio" name="size" value="s">작은 방</label>
+          <label><input type="radio" name="size" value="m">보통</label>
+          <label><input type="radio" name="size" value="l">큰 방</label>
+        </div>
+      </fieldset>
+      <p class="hint">방 크기는 이제 책장 수에 따라 저절로 바뀌지 않아. 지금은 시제품이라 그냥 넓힐 수 있어.</p>
+
+      <fieldset class="f">
+        <legend>가구</legend>
+        <button type="button" class="btn" data-act="edit">가구 옮기기</button>
+      </fieldset>
+      <p class="hint">책장, 책상, 의자, 화분, 깔개를 원하는 자리에 놓고 돌릴 수 있어.</p>
+
+      <fieldset class="f">
+        <legend>남에게 보이기</legend>
+        <div class="choice">
+          <label><input type="radio" name="open" value="no">나만 보기</label>
+          <label><input type="radio" name="open" value="yes">누구나 구경</label>
+        </div>
+      </fieldset>
+      <p class="hint">고른 건 저장해 둬. 다만 아직 서버가 없어서, 지금은 어느 쪽을 골라도 다른 사람에게 보이지 않아.</p>
+
+      <fieldset class="f">
+        <legend>책장</legend>
+        <ul class="caselist" id="caselist"></ul>
+        <button type="button" class="btn" data-act="add-case">
+          <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>책장 하나 더 놓기
+        </button>
+      </fieldset>
+      <p class="hint">지금은 시제품이라 책장을 그냥 놓을 수 있어. 값을 받을지는 아직 정하지 않았어.</p>
+    </div>
+    <footer class="dlg__foot">
+      <button type="button" class="btn btn--primary" data-close>다 됐어</button>
+    </footer>
+  </div>
+</dialog>
+
+<!-- 펼친 책: 느낀 점과 좋아하는 문구 -->
+<dialog class="dlg dlg--pages" id="dlg-pages" aria-labelledby="pg-title">
+  <div class="dlg__in">
+    <div class="spread" id="spread">
+      <section class="page page--l">
+        <h2 id="pg-title"></h2>
+        <p class="page__author" id="pg-author"></p>
+        <p class="page__meta"><span class="stamp" id="pg-stamp"></span><span id="pg-facts"></span></p>
+        <p class="page__rate" id="pg-rate"><span class="page__rate-l">별점</span><span id="pg-stars"></span></p>
+        <p class="page__go" id="pg-go">
+          <button type="button" class="btn" id="pg-read">이 책 읽기</button>
+          <button type="button" class="btn" id="pg-done" hidden>다 읽었어</button>
+        </p>
+        <p class="page__memo" id="pg-memo"></p>
+      </section>
+      <section class="page page--r">
+        <label class="f" id="pg-review-wrap">
+          <span>느낀 점</span>
+          <textarea id="pg-review" rows="7" maxlength="2000" placeholder="읽고 남은 생각을 적어 둬. 적는 대로 저장돼."></textarea>
+        </label>
+        <p class="page__read" id="pg-review-read" hidden></p>
+        <h3>좋아하는 문구</h3>
+        <ul class="quotes" id="pg-quotes"></ul>
+        <p class="page__none" id="pg-noquote"></p>
+        <form class="quoteform" id="pg-quoteform">
+          <textarea name="text" rows="2" maxlength="300" aria-label="남길 문구" placeholder="마음에 남은 문장"></textarea>
+          <input name="page" type="number" inputmode="numeric" min="1" max="3000" aria-label="쪽수" placeholder="쪽">
+          <button type="submit" class="btn">문구 남기기</button>
+        </form>
+      </section>
+    </div>
+    <footer class="dlg__foot">
+      <div class="dlg__foot-l">
+        <button type="button" class="iconbtn" id="pg-prev" aria-label="앞의 책">
+          <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg>
+        </button>
+        <button type="button" class="iconbtn" id="pg-next" aria-label="다음 책">
+          <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>
+        </button>
+        <button type="button" class="btn btn--quiet" data-act="edit-book" id="pg-edit">책 정보 고치기</button>
+      </div>
+      <button type="button" class="btn btn--primary" data-close>책 덮기</button>
+    </footer>
+  </div>
+</dialog>
+
+<!-- 동네 -->
+<dialog class="dlg" id="dlg-town" aria-labelledby="town-h">
+  <div class="dlg__in">
+    <header class="dlg__head">
+      <h2 id="town-h">마을의 집들</h2>
+      <button type="button" class="iconbtn" data-close aria-label="닫기">
+        <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </header>
+    <div class="dlg__body">
+      <ul class="houses" id="houses"></ul>
+      <p class="hint">이웃 세 집은 예시로 넣은 집이고, 거기 적힌 감상도 예시로 지어 넣은 글이야. 진짜 다른 사람의 집은 서버를 붙여야 볼 수 있어서 아직 안 돼. 남의 집에서는 구경만 하고 고칠 수 없어.</p>
+    </div>
+  </div>
+</dialog>
+
+<!-- 책 읽기: 어느 책의 시간을 잴지 -->
+<dialog class="dlg" id="dlg-read" aria-labelledby="read-h">
+  <div class="dlg__in">
+    <header class="dlg__head">
+      <h2 id="read-h">책 읽기</h2>
+      <button type="button" class="iconbtn" data-close aria-label="닫기">
+        <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </header>
+    <div class="dlg__body">
+      <label class="f" id="read-pick">
+        <span>읽을 책</span>
+        <select id="read-book"></select>
+      </label>
+      <p id="read-none" hidden>아직 꽂은 책이 없어. 읽으려는 책을 먼저 꽂아 줘.</p>
+      <p class="hint">읽는 동안 시간을 재고, 캐릭터는 가까운 빈 소파에 앉아서 읽어. 소파 한 칸이 자리 하나야. 목록에 없는 책이면 "새 책 꽂기"로 먼저 올려 둬.</p>
+    </div>
+    <footer class="dlg__foot">
+      <div class="dlg__foot-l"><button type="button" class="btn btn--quiet" id="read-new">새 책 꽂기</button></div>
+      <button type="button" class="btn" data-close>취소</button>
+      <button type="button" class="btn btn--primary" id="read-go">읽기 시작</button>
+    </footer>
+  </div>
+</dialog>
+
+<!-- 그만 읽기: 잰 시간을 적는다 -->
+<dialog class="dlg" id="dlg-stop" aria-labelledby="stop-h">
+  <div class="dlg__in">
+    <header class="dlg__head">
+      <h2 id="stop-h">그만 읽기</h2>
+    </header>
+    <div class="dlg__body">
+      <p id="stop-sum"></p>
+      <label class="f" id="stop-at-wrap" style="margin-top: 16px">
+        <span>어디까지 읽었어? (쪽, 안 적어도 돼)</span>
+        <input id="stop-at" type="number" inputmode="numeric" min="1" max="3000" aria-describedby="stop-of">
+      </label>
+      <p class="hint" id="stop-of"></p>
+    </div>
+    <footer class="dlg__foot">
+      <div class="dlg__foot-l"><button type="button" class="btn btn--quiet" id="stop-drop">적지 않기</button></div>
+      <button type="button" class="btn" id="stop-more">더 읽을래</button>
+      <button type="button" class="btn btn--primary" id="stop-keep">적어 두기</button>
+    </footer>
+  </div>
+</dialog>
+
+<!-- 광장 게시판(아직 연결 전) -->
+<dialog class="dlg" id="dlg-board" aria-labelledby="board-h">
+  <div class="dlg__in">
+    <header class="dlg__head">
+      <h2 id="board-h">광장 게시판</h2>
+      <button type="button" class="iconbtn" data-close aria-label="닫기">
+        <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </header>
+    <div class="dlg__body">
+      <p>여기는 읽은 책 이야기를 글로 올리고 댓글을 다는 자리야.</p>
+      <p class="hint" style="margin-top: 12px">아직은 글을 올릴 수 없어. 다른 사람과 글을 나누려면 서버가 있어야 하는데, 그건 사람들이 서재를 서로 보여 주기 시작한 다음에 붙이기로 했어. 지금은 자리만 만들어 둔 거야.</p>
+    </div>
+    <footer class="dlg__foot">
+      <button type="button" class="btn btn--primary" data-close>알겠어</button>
+    </footer>
+  </div>
+</dialog>
+
+<!-- 가구 들이기 -->
+<dialog class="dlg" id="dlg-shop" aria-labelledby="shop-h">
+  <div class="dlg__in">
+    <header class="dlg__head">
+      <h2 id="shop-h">가구 들이기</h2>
+      <button type="button" class="iconbtn" data-close aria-label="닫기">
+        <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+      </button>
+    </header>
+    <div class="dlg__body">
+      <p class="hint">고르면 캐릭터 가까운 빈자리에 놓여. 그다음 끌어서 옮기거나 놓을 자리를 누르면 돼. 지금은 시제품이라 그냥 들일 수 있고, 값은 아직 정하지 않았어.</p>
+      <div class="shop" id="shop"></div>
+    </div>
+  </div>
+</dialog>
+
+<!-- 되묻기 -->
+<dialog class="dlg dlg--ask" id="dlg-ask" aria-labelledby="ask-h">
+  <form class="dlg__in" method="dialog">
+    <div class="dlg__body">
+      <h2 id="ask-h"></h2>
+      <p id="ask-text"></p>
+    </div>
+    <footer class="dlg__foot">
+      <button type="submit" class="btn" value="no">그만두기</button>
+      <button type="submit" class="btn btn--primary" id="ask-ok" value="yes"></button>
+    </footer>
+  </form>
+</dialog>
+
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
+<script src="app.js"></script>
+<script type="module" src="room3d.js"></script>
+</body>
+</html>

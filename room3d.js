@@ -1,0 +1,2532 @@
+/* 방을 3D로 그리고, 걸어 다니기와 책장 가까이 보기를 맡는다.
+   기록과 창은 app.js가 맡고, 여기서는 window.BookRoom으로 읽기만 한다. */
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const B = window.BookRoom;
+const wrap = document.getElementById('room');
+const canvas = document.getElementById('view');
+const tip = document.getElementById('tip');
+const stick = document.getElementById('stick');
+
+const EYE = 1.55;       // 눈높이(m)
+const ROOM_D = 5.4;
+const ROOM_H = 2.6;
+const C = { innerW: 0.74, side: 0.03, depth: 0.27, plinth: 0.1, board: 0.024, clear: 0.27, gap: 0.05 };
+C.outerW = C.innerW + C.side * 2;
+C.h = C.plinth + B.ROWS * (C.clear + C.board) + C.board;
+const DESK = { w: 1.3, d: 0.62, h: 0.74 };
+
+const FONT = '"Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+const FONT_SERIF = '"Nanum Myeongjo", AppleMyungjo, Batang, serif';
+const PAPER = '#fbfaf4';
+const INK = '#26221d';
+const STAMP = '#4b3aa0';
+
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clamp = (a, x, b) => Math.min(b, Math.max(a, x));
+const emit = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+} catch (e) {
+  document.getElementById('nogl').hidden = false;
+}
+if (renderer) start();
+
+function start() {
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(58, 1, 0.05, 200);
+  camera.rotation.order = 'YXZ';
+
+  const roomG = new THREE.Group();
+  const furnG = new THREE.Group();
+  scene.add(roomG, furnG);
+
+  // 방 안에서 빛이 번지는 걸 흉내 낸다. 나무와 종이에 은은한 윤이 생긴다.
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(renderer), 0.04).texture;
+  let envI = 0.5;
+
+  /* ---------- 받아 온 모델 (Kenney, CC0. 출처는 models/CREDITS.md) ---------- */
+
+  const MODEL_FILES = {
+    desk: 'furn/desk', chair: 'furn/chairDesk', lampTable: 'furn/lampRoundTable', plant1: 'furn/plantSmall1', plant2: 'furn/plantSmall2',
+    houseA: 'town/building-type-a', houseB: 'town/building-type-b', houseC: 'town/building-type-c',
+    houseD: 'town/building-type-d', houseE: 'town/building-type-e', planter: 'town/planter',
+    tree1: 'nature/tree_default', tree2: 'nature/tree_oak', tree3: 'nature/tree_fat', tree4: 'nature/tree_detailed',
+    flowerR: 'nature/flower_redA', flowerY: 'nature/flower_yellowA', flowerP: 'nature/flower_purpleA',
+    bush: 'nature/plant_bush', bushL: 'nature/plant_bushLarge',
+  };
+  // 받아 온 가구와 나무의 재질 이름별 색. 이 방의 나무색과 빛에 맞춰 다시 정했다.
+  const KIT_COLORS = {
+    wood: '#b47d4c', woodDark: '#7a4f30', metal: '#4b4e54', metalMedium: '#6c7077', metalDark: '#34363a', metalLight: '#b9bcc2',
+    carpet: '#6f9483', carpetDarker: '#557565', carpetWhite: '#e8e2d6', plant: '#4f9a52', lamp: '#f4e7c6', _defaultMat: '#ddd6c9',
+    grass: '#5aa24f', leafsGreen: '#4f9a52', woodBark: '#7a5a3c',
+  };
+  const models = {};      // 이름 -> 불러온 모델. 없으면 코드로 그린 것을 쓴다
+  const lampMats = [];    // 스탠드 갓(밤에 밝힌다)
+  const kitMats = new Set(); // 받아 온 모델의 재질 전부(빛이 바뀔 때 같이 맞춘다)
+  let modelsDone = false;
+  const gltf = new GLTFLoader();
+  // 이 묶음의 색은 아주 밝게 잡혀 있어서 이 방의 빛에서는 하얗게 날아간다. 색을 이 방에 맞춘다.
+  function tune(root) {
+    const seen = new Set();
+    root.traverse(o => {
+      if (!o.isMesh || seen.has(o.material)) return;
+      seen.add(o.material);
+      kitMats.add(o.material);
+      o.material.roughness = 0.9;
+      const own = KIT_COLORS[o.material.name];
+      if (own) o.material.color.set(own);
+      else if (!o.material.map) o.material.color.multiplyScalar(0.7);
+      if (o.material.name === 'lamp') { o.material.emissive = new THREE.Color('#ffd9a0'); lampMats.push(o.material); }
+    });
+    return root;
+  }
+  const modelsReady = Promise.allSettled(Object.entries(MODEL_FILES).map(([key, file]) =>
+    gltf.loadAsync(`models/${file}.glb`).then(g => { models[key] = tune(g.scene); })));
+
+  // 들일 수 있는 가구(목록은 app.js의 CATALOG). 쓰이는 것만 그때 불러온다.
+  const KIT = 1.9;             // 가구 묶음을 이 방의 크기로 키우는 배율
+  const KIND = {};
+  B.CATALOG.forEach(c => { KIND[c.k] = c; });
+  const KFOOT = {};            // 종류 -> 바닥에서 차지하는 가로, 세로
+  const kindLoads = {};
+  function loadKind(k) {
+    if (!KIND[k]) return Promise.resolve();
+    if (!kindLoads[k]) {
+      kindLoads[k] = gltf.loadAsync(`models/furn/${k}.glb`).then(g => {
+        const size = new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3());
+        KFOOT[k] = [Math.max(0.2, size.x * KIT), Math.max(0.2, size.z * KIT)];
+        models['k:' + k] = tune(g.scene);
+      }, () => {});
+    }
+    return kindLoads[k];
+  }
+  const ensureKinds = ks => Promise.race([Promise.all([...new Set(ks)].map(loadKind)), new Promise(r => setTimeout(r, 3000))]);
+
+  // 집 색을 바꿔 주는 그림 석 장(같은 묶음에 들어 있다)
+  const houseSkins = ['variation-a', 'variation-b', 'variation-c'].map(n => {
+    const t = new THREE.TextureLoader().load(`models/town/Textures/${n}.png`);
+    t.flipY = false;
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  });
+  const HOUSE_TURN = 0;   // 집 모델의 정면이 카메라 쪽(+z)을 보게 돌리는 각도
+
+  // 모델을 복사해 정해 준 크기로 맞춘다. 돌려주는 묶음의 원점은 모델의 바닥 가운데다.
+  // fit: { h } 높이에 맞춤, { w } 너비에 맞춤, { box: [w, h, d] } 상자에 딱 맞춤(비율이 조금 달라진다)
+  function fitted(key, fit) {
+    const src = models[key];
+    if (!src) return null;
+    const obj = src.clone(true);
+    const bb = new THREE.Box3().setFromObject(obj);
+    const size = bb.getSize(new THREE.Vector3());
+    let sx, sy, sz;
+    if (fit.box) { sx = fit.box[0] / size.x; sy = fit.box[1] / size.y; sz = fit.box[2] / size.z; }
+    else sx = sy = sz = fit.s || (fit.h ? fit.h / size.y : fit.w / size.x);
+    obj.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    const scaled = new THREE.Group();
+    scaled.add(obj);
+    scaled.scale.set(sx, sy, sz);
+    const out = new THREE.Group();
+    out.add(scaled);
+    out.userData.size = [size.x * sx, size.y * sy, size.z * sz];
+    out.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.receiveShadow = true;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.envMapIntensity = envI; });
+    });
+    return out;
+  }
+
+  // 모델을 놓는다. tag와 list를 주면 누를 수 있는 것이 된다. 모델이 없으면 null.
+  function put(parent, key, fit, x, y, z, ry = 0, tag, list) {
+    const m = fitted(key, fit);
+    if (!m) return null;
+    m.position.set(x, y, z);
+    m.rotation.y = ry;
+    if (tag) m.traverse(o => { if (o.isMesh) { o.userData = { ...tag }; list.push(o); } });
+    parent.add(m);
+    return m;
+  }
+  let roomPicks = [];   // 방에 붙어 있어 누를 수 있는 것(문)
+  let clock = null;     // 벽시계 바늘
+
+  /* ---------- 빛 ---------- */
+
+  const hemi = new THREE.HemisphereLight(0xfff6e6, 0x8d7a66, 2.2);
+  const sun = new THREE.DirectionalLight(0xfff1dc, 3.4);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.03;
+  const lampLight = new THREE.PointLight(0xffd9a0, 6, 6, 2);
+  const ceilLight = new THREE.PointLight(0xffe2b8, 0, 12, 2);
+  const floorLight = new THREE.PointLight(0xffdcae, 1.2, 7, 2);
+  scene.add(hemi, sun, sun.target, lampLight, ceilLight, floorLight);
+
+  /* ---------- 재질 ---------- */
+
+  function seeded(seed) {
+    let s = seed >>> 0;
+    return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  }
+
+  function tone(hex, k) {
+    const c = new THREE.Color(hex);
+    c.lerp(new THREE.Color(k >= 0 ? '#ffffff' : '#000000'), Math.abs(k));
+    return '#' + c.getHexString();
+  }
+
+  // 나무결. 널 여러 장(바닥)이나 한 장(가구)을 그린다. 위아래가 이어지게 그려서 반복해도 티가 안 난다.
+  function woodTexture(base, planks, seed) {
+    const S = 1024;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const g = cv.getContext('2d');
+    const r = seeded(seed);
+    const pw = S / planks;
+    for (let i = 0; i < planks; i++) {
+      g.fillStyle = tone(base, (r() - 0.5) * 0.2);
+      g.fillRect(i * pw, 0, pw + 1, S);
+      for (let k = 0; k < 44; k++) {
+        const x = i * pw + r() * pw;
+        const drift = (r() - 0.5) * 12;
+        g.strokeStyle = `rgba(58,32,12,${(0.035 + r() * 0.085).toFixed(3)})`;
+        g.lineWidth = 0.6 + r() * 1.8;
+        g.beginPath();
+        g.moveTo(x, 0);
+        g.bezierCurveTo(x + drift, S * 0.33, x - drift, S * 0.66, x, S);
+        g.stroke();
+      }
+      if (planks > 1) {
+        g.fillStyle = 'rgba(38,20,8,0.5)';
+        g.fillRect(i * pw, 0, 2, S);
+        g.fillRect(i * pw, Math.floor(r() * S), pw, 2);
+      }
+    }
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = maxAniso;
+    return t;
+  }
+
+  const floorTex = woodTexture('#c0915f', 8, 7);
+  const woodTex = woodTexture('#73492e', 1, 21);
+  const woodDarkTex = woodTexture('#4d301e', 1, 33);
+
+  const M = {
+    floor: new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.58 }),
+    wood: new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.66 }),
+    woodDark: new THREE.MeshStandardMaterial({ map: woodDarkTex, roughness: 0.8 }),
+    wall: new THREE.MeshStandardMaterial({ color: '#cfe2d9', roughness: 0.95 }),
+    white: new THREE.MeshStandardMaterial({ color: '#f1eee8', roughness: 0.7 }),
+    ceil: new THREE.MeshStandardMaterial({ color: '#f4f1eb', roughness: 1 }),
+    rug: new THREE.MeshStandardMaterial({ color: '#5f8576', roughness: 1 }),
+    rugEdge: new THREE.MeshStandardMaterial({ color: '#4c6b5e', roughness: 1 }),
+    page: new THREE.MeshStandardMaterial({ color: '#efe6d2', roughness: 0.95 }),
+    metal: new THREE.MeshStandardMaterial({ color: '#3a3936', roughness: 0.45, metalness: 0.6 }),
+    shade: new THREE.MeshStandardMaterial({ color: '#2f6b57', roughness: 0.5, side: THREE.DoubleSide, emissive: '#ffcf8a', emissiveIntensity: 0.25 }),
+    bulb: new THREE.MeshBasicMaterial({ color: '#fff0cf' }),
+    pane: new THREE.MeshBasicMaterial({ color: '#e4f0ff' }),
+    ceilLamp: new THREE.MeshStandardMaterial({ color: '#f1eee8', roughness: 0.7, emissive: '#ffe2b8', emissiveIntensity: 0 }),
+    cream: new THREE.MeshStandardMaterial({ color: '#efe6d2', roughness: 0.7, side: THREE.DoubleSide, emissive: '#ffcf8a', emissiveIntensity: 0.2 }),
+    ghost: new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.1, depthWrite: false }),
+    dash: new THREE.LineDashedMaterial({ color: '#4a463f', dashSize: 0.05, gapSize: 0.035 }),
+  };
+  const clothMats = new Map();
+  const clothMat = hex => {
+    if (!clothMats.has(hex)) clothMats.set(hex, new THREE.MeshStandardMaterial({ color: hex, roughness: 0.85, envMapIntensity: envI }));
+    return clothMats.get(hex);
+  };
+
+  function box(w, h, d, mat, x, y, z, cast = true) {
+    // 가구 모서리는 살짝 둥글린다. 아주 얇은 것만 각지게 둔다.
+    const thin = Math.min(w, h, d);
+    const geo = thin >= 0.02 ? new RoundedBoxGeometry(w, h, d, 2, Math.min(0.006, thin * 0.2)) : new THREE.BoxGeometry(w, h, d);
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.castShadow = cast;
+    m.receiveShadow = true;
+    return m;
+  }
+
+  function clearGroup(g) {
+    g.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.userData.own) o.userData.own.forEach(x => x.dispose());
+    });
+    g.clear();
+  }
+
+  /* ---------- 글자가 든 그림(책등, 번호판) ---------- */
+
+  async function ensureFonts(text) {
+    if (!document.fonts || !document.fonts.load) return;
+    const jobs = [
+      document.fonts.load(`700 32px ${FONT}`, text),
+      document.fonts.load(`800 32px ${FONT_SERIF}`, text),
+    ];
+    await Promise.race([Promise.allSettled(jobs), new Promise(r => setTimeout(r, 1800))]);
+  }
+
+  const texCache = new Map(); // 열쇠 -> { tex, used }
+  function cached(key, make) {
+    let e = texCache.get(key);
+    if (!e) {
+      const t = new THREE.CanvasTexture(make());
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = maxAniso;
+      e = { tex: t, used: true };
+      texCache.set(key, e);
+    }
+    e.used = true;
+    return e.tex;
+  }
+
+  const WIDE = /[ᄀ-ᇿ⺀-鿿가-힯豈-﫿　-〿＀-￯]/;
+
+  // 세워 꽂힌 책등: 제목은 세로로, 한글은 똑바로, 로마자와 숫자는 눕혀서
+  function drawSpine(b, s, W, H) {
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    g.fillStyle = s.c;
+    g.fillRect(0, 0, W, H);
+    const sh = g.createLinearGradient(0, 0, W, 0);
+    sh.addColorStop(0, 'rgba(0,0,0,0.2)');
+    sh.addColorStop(0.28, 'rgba(255,255,255,0.07)');
+    sh.addColorStop(0.7, 'rgba(255,255,255,0)');
+    sh.addColorStop(1, 'rgba(0,0,0,0.24)');
+    g.fillStyle = sh;
+    g.fillRect(0, 0, W, H);
+
+    const rules = y => { g.fillStyle = s.ink; g.globalAlpha = 0.75; g.fillRect(W * 0.12, y, W * 0.76, 2); g.fillRect(W * 0.12, y + 7, W * 0.76, 2); g.globalAlpha = 1; };
+    let top = H * 0.05;
+    if (s.variant === 2) {
+      g.fillStyle = 'rgba(0,0,0,0.26)';
+      g.fillRect(0, 0, W, H * 0.11);
+      g.fillStyle = s.ink;
+      g.fillRect(0, H * 0.11, W, 2);
+      top = H * 0.14;
+    } else if (s.variant === 1 || s.variant === 3) {
+      rules(H * 0.04);
+      top = H * 0.075;
+    }
+
+    const labelH = Math.round(clamp(30, W * 0.62, 46));
+    const labelY = H - labelH - Math.round(H * 0.035);
+    let limit = labelY - H * 0.025;
+    if (s.variant === 3) { rules(labelY - 22); limit = labelY - 34; }
+
+    // 별점을 매긴 책은 번호 라벨 위에 별과 숫자를 찍는다. 제목은 그 위에서 끝난다.
+    const rate = b.rating || 0;
+    let mark = null;
+    if (rate && W >= 34) {
+      const wide = W >= 62; // 넓은 책등은 별과 숫자를 나란히, 좁으면 위아래로
+      const R = wide ? Math.min(W * 0.17, 17) : Math.min(W * 0.26, 14);
+      const fsN = wide ? Math.min(W * 0.36, 34) : Math.min(W * 0.5, 26);
+      const h = wide ? Math.max(R * 2, fsN) : R * 2 + fsN * 1.05;
+      mark = { wide, R, fsN, h, y: limit - h / 2 - 2 };
+      limit = mark.y - h / 2 - H * 0.02;
+    }
+
+    const fs = Math.min(W * 0.6, 46);
+    g.font = `${s.serif ? 800 : 700} ${fs}px ${s.serif ? FONT_SERIF : FONT}`;
+    g.fillStyle = s.ink;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const chars = [...b.title];
+    let cur = top;
+    let cut = false;
+    for (let i = 0; i < chars.length && !cut; i++) {
+      const ch = chars[i];
+      if (ch === ' ') { cur += fs * 0.36; continue; }
+      if (WIDE.test(ch)) {
+        if (cur + fs * 1.02 > limit) { cut = true; break; }
+        g.fillText(ch, W / 2, cur + fs * 0.53);
+        cur += fs * 1.05;
+      } else {
+        let run = ch;
+        while (i + 1 < chars.length && chars[i + 1] !== ' ' && !WIDE.test(chars[i + 1])) run += chars[++i];
+        const m = g.measureText(run).width;
+        if (cur + m > limit) { cut = true; break; }
+        g.save();
+        g.translate(W / 2, cur + m / 2);
+        g.rotate(Math.PI / 2);
+        g.fillText(run, 0, 0);
+        g.restore();
+        cur += m + fs * 0.14;
+      }
+    }
+    if (cut) for (let k = 0; k < 3; k++) {
+      g.beginPath();
+      g.arc(W / 2, Math.min(cur, limit - fs * 0.5) + fs * 0.12 + k * fs * 0.2, fs * 0.055, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    if (mark) {
+      const star = (cx, cy, R) => {
+        g.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? R * 0.46 : R;
+          g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+        }
+        g.closePath();
+        g.fill();
+      };
+      g.fillStyle = s.ink;
+      g.font = `700 ${mark.fsN}px ${FONT}`;
+      if (mark.wide) {
+        const gap = mark.R * 0.4, wN = g.measureText(String(rate)).width;
+        const x0 = W / 2 - (mark.R * 2 + gap + wN) / 2;
+        star(x0 + mark.R, mark.y, mark.R);
+        g.textAlign = 'left';
+        g.fillText(String(rate), x0 + mark.R * 2 + gap, mark.y + 1);
+        g.textAlign = 'center';
+      } else {
+        star(W / 2, mark.y - mark.h / 2 + mark.R, mark.R);
+        g.fillText(String(rate), W / 2, mark.y + mark.h / 2 - mark.fsN * 0.48);
+      }
+    }
+
+    // 번호 라벨: 흰 종이에 읽은 해 색 띠
+    g.fillStyle = PAPER;
+    g.fillRect(2, labelY, W - 4, labelH);
+    g.fillStyle = s.band;
+    g.fillRect(2, labelY, W - 4, 7);
+    if (W >= 44) {
+      g.fillStyle = INK;
+      g.font = `700 ${Math.min(W * 0.34, 25)}px ${FONT}`;
+      g.fillText(B.pad3(b.n), W / 2, labelY + 7 + (labelH - 7) / 2 + 1);
+    }
+    return cv;
+  }
+
+  // 책상에 눕혀 쌓인 책등: 제목은 가로로
+  function drawFlat(b, s, W, H) {
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    g.fillStyle = s.c;
+    g.fillRect(0, 0, W, H);
+    const sh = g.createLinearGradient(0, 0, 0, H);
+    sh.addColorStop(0, 'rgba(255,255,255,0.1)');
+    sh.addColorStop(0.5, 'rgba(255,255,255,0)');
+    sh.addColorStop(1, 'rgba(0,0,0,0.22)');
+    g.fillStyle = sh;
+    g.fillRect(0, 0, W, H);
+
+    const labelW = Math.round(H * 1.5);
+    const labelX = W - labelW - 22;
+    g.fillStyle = PAPER;
+    g.fillRect(labelX, 4, labelW, H - 8);
+    g.fillStyle = s.band;
+    g.fillRect(labelX, 4, 7, H - 8);
+    g.fillStyle = INK;
+    g.textBaseline = 'middle';
+    g.textAlign = 'center';
+    g.font = `700 ${Math.min(H * 0.44, 26)}px ${FONT}`;
+    g.fillText(B.pad3(b.n), labelX + 7 + (labelW - 7) / 2, H / 2 + 1);
+
+    const fs = Math.min(H * 0.5, 34);
+    g.font = `${s.serif ? 800 : 700} ${fs}px ${s.serif ? FONT_SERIF : FONT}`;
+    g.fillStyle = s.ink;
+    g.textAlign = 'left';
+    const max = labelX - 44;
+    let text = b.title;
+    if (g.measureText(text).width > max) {
+      while (text.length > 1 && g.measureText(text + '…').width > max) text = text.slice(0, -1);
+      text += '…';
+    }
+    g.fillText(text, 24, H / 2 + 1);
+    return cv;
+  }
+
+  // 종이 번호판. parts: [글, 굵기, 색]
+  function sign(parts, wM, hM) {
+    const W = 512, H = Math.round(512 * hM / wM);
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    g.fillStyle = PAPER;
+    g.fillRect(0, 0, W, H);
+    g.textBaseline = 'middle';
+    const fs = H * 0.46;
+    const widths = parts.map(([t, w]) => { g.font = `${w} ${fs}px ${FONT}`; return g.measureText(t).width; });
+    const gap = fs * 0.42;
+    const total = widths.reduce((a, b) => a + b, 0) + gap * (parts.length - 1);
+    const k = Math.min(1, (W - 40) / total);
+    let x = (W - total * k) / 2;
+    parts.forEach(([t, w, color], i) => {
+      g.font = `${w} ${fs * k}px ${FONT}`;
+      g.fillStyle = color;
+      g.fillText(t, x, H / 2 + 2);
+      x += (widths[i] + gap) * k;
+    });
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAniso;
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), mat);
+    m.userData.own = [tex, mat];
+    m.castShadow = true;
+    return m;
+  }
+
+  /* ---------- 방 ---------- */
+
+  let L = null;       // 지금 배치
+  let lastRoom = '';
+
+  const SIZES = { s: [7, 6], m: [9, 7], l: [12, 9] }; // 방 크기(가로, 세로 m)
+  // 가구가 바닥에서 차지하는 자리(가로, 세로). 돌리면 가로와 세로가 바뀐다. kind: 'case', 'desk', 또는 가구 종류.
+  const footOf = kind => (kind === 'case' ? [C.outerW, C.depth] : kind === 'desk' ? [DESK.w, DESK.d + 0.1] : KFOOT[kind] || [0.6, 0.6]);
+  // 처음 방에 놓여 있는 가구의 종류
+  const BASE = { rug: 'rugRectangle', lampFloor: 'lampRoundFloor', lounge: 'loungeChair', side: 'sideTable', plantBig: 'pottedPlant', coat: 'coatRackStanding' };
+
+  // 가구가 차지하는 네모(돌린 것을 반영). pad만큼 넓힌다.
+  function rectOf(kind, at, pad = 0) {
+    const [w, d] = footOf(kind);
+    const hw = (at.r % 2 ? d : w) / 2 + pad, hd = (at.r % 2 ? w : d) / 2 + pad;
+    return [at.x - hw, at.x + hw, at.z - hd, at.z + hd];
+  }
+
+  // 가구가 바라보는 쪽(n)과, 그 가구를 마주 보고 섰을 때 화면 오른쪽(tng)
+  function axes(at) {
+    const a = at.r * Math.PI / 2;
+    return { n: new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), tng: new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)) };
+  }
+
+  // 가구를 제자리에 제 방향으로 놓는다. inner의 원점은 가구 바닥 가운데, 앞은 +z.
+  function placed(inner, at) {
+    const out = new THREE.Group();
+    out.position.set(at.x, 0, at.z);
+    out.rotation.y = at.r * Math.PI / 2;
+    out.add(inner);
+    return out;
+  }
+
+  // 두 네모가 겹치나(맞닿은 것은 겹친 게 아니다)
+  const hits = (a, b) => a[0] < b[1] - 0.01 && a[1] > b[0] + 0.01 && a[2] < b[3] - 0.01 && a[3] > b[2] + 0.01;
+  // 책장 앞에 비워 둬야 하는 자리(사람이 서서 책을 보는 곳, 70cm)
+  function frontZone(at) {
+    const [x0, x1, z0, z1] = rectOf('case', at);
+    const c = 0.7;
+    return at.r === 0 ? [x0, x1, z1, z1 + c] : at.r === 1 ? [x1, x1 + c, z0, z1] : at.r === 2 ? [x0, x1, z0 - c, z0] : [x0 - c, x0, z0, z1];
+  }
+
+  function layout() {
+    const st = B.state;
+    const [W, D] = SIZES[st.room.size] || SIZES.m;
+    const backZ = -D / 2;
+    const doorZ = D / 2 - 1.35;
+    const saved = st.room.items || {};
+    const fit = (kind, at) => { // 저장된 자리가 방 밖이면 안으로 당긴다
+      const a = { x: +at.x || 0, z: +at.z || 0, r: ((at.r | 0) % 4 + 4) % 4 };
+      const [x0, x1, z0, z1] = rectOf(kind, a);
+      const hw = (x1 - x0) / 2, hd = (z1 - z0) / 2;
+      a.x = clamp(-W / 2 + hw + 0.02, a.x, W / 2 - hw - 0.02);
+      a.z = clamp(-D / 2 + hd + 0.02, a.z, D / 2 - hd - 0.02);
+      return a;
+    };
+    const dflt = {
+      desk: { x: W / 2 - 1.65, z: backZ + (DESK.d + 0.1) / 2 + 0.01, r: 0 },
+      rug: { x: 0, z: D / 2 - 2.1, r: 0 },
+      lampFloor: { x: -W / 2 + 0.42, z: backZ + 0.42, r: 0 },
+      lounge: { x: -W / 2 + 0.72, z: D / 2 - 2, r: 1 },
+      side: { x: -W / 2 + 0.45, z: D / 2 - 1.15, r: 1 },
+      plantBig: { x: W / 2 - 0.45, z: backZ + 0.45, r: 0 },
+      coat: { x: W / 2 - 0.4, z: doorZ - 0.95, r: 0 },
+    };
+    // 가구: 손을 댄 적이 있으면 저장된 그대로, 없으면 처음 배치(옮긴 자리만 반영)
+    const items = {};
+    if (st.room.furnished) {
+      Object.entries(saved).forEach(([id, it]) => {
+        const k = id === 'desk' ? 'desk' : it.k;
+        if (k === 'desk' || KIND[k]) items[id] = { ...fit(k, it), k };
+      });
+    } else {
+      Object.keys(dflt).forEach(id => {
+        const k = id === 'desk' ? 'desk' : BASE[id];
+        items[id] = { ...fit(k, saved[id] || dflt[id]), k };
+      });
+    }
+    if (!items.desk) items.desk = { ...fit('desk', dflt.desk), k: 'desk' }; // 책상은 늘 하나 있다
+    const isSolid = it => it.k === 'desk' || !KIND[it.k].flat;
+
+    // 책장. 자리를 따로 정하지 않은 책장은 뒤쪽 벽에 왼쪽부터 서고, 벽이 차면 방 안쪽에 줄지어 선다.
+    // 이미 무언가 놓인 자리나 다른 책장 앞은 건너뛴다.
+    const step = C.outerW + C.gap;
+    const perRow = Math.max(1, Math.floor((W - 4.3) / step));
+    const slot = i => {
+      const row = Math.floor(i / perRow), col = i % perRow;
+      return { x: -W / 2 + 1 + C.outerW / 2 + col * step, z: row === 0 ? backZ + C.depth / 2 + 0.01 : backZ + 1.9 + (row - 1) * 1.5, r: 0 };
+    };
+    const taken = Object.values(items).filter(isSolid).map(it => rectOf(it.k, it));
+    st.cases.forEach(c => { if (c.at) { const at = fit('case', c.at); taken.push(rectOf('case', at), frontZone(at)); } });
+    let si = 0;
+    const nextSlot = () => {
+      for (; si < 300; si++) {
+        const at = slot(si);
+        if (at.z > D / 2 - 1.3) break; // 방 앞쪽까지 다 찼다
+        const r = rectOf('case', at), fr = frontZone(at);
+        if (!taken.some(t => hits(r, t) || hits(fr, t))) { si++; taken.push(r, fr); return at; }
+      }
+      return fit('case', slot(0)); // 빈자리가 없다(겹칠 수 있다)
+    };
+    const cases = st.cases.map(c => ({ id: c.id, name: c.name, at: c.at ? fit('case', c.at) : nextSlot() }));
+    const more = nextSlot();
+    const solid = [
+      ...cases.map(c => ['case:' + c.id, 'case', c.at]),
+      ...Object.entries(items).filter(([, it]) => isSolid(it)).map(([id, it]) => [id, it.k, it]),
+    ];
+    return {
+      W, D, backZ, doorZ, cases, items, more,
+      // rect: 걸을 때 비켜 가는 네모(조금 넓게), raw: 가구가 실제로 차지하는 네모, front: 책장 앞에 비워 두는 자리
+      obstacles: solid.map(([id, k, at]) => ({ id, rect: rectOf(k, at, 0.2), raw: rectOf(k, at), front: k === 'case' ? frontZone(at) : null })),
+    };
+  }
+
+  function buildRoom() {
+    clearGroup(roomG);
+    const p = B.PAINTS.find(p => p.id === B.state.room.paint) || B.PAINTS[0];
+    const W = L.W, D = L.D, H = ROOM_H;
+
+    M.wall.color.set(p.wall);
+    M.rug.color.set(p.rug);
+    M.rugEdge.color.set(p.rug).multiplyScalar(0.72);
+    floorTex.repeat.set(W / 1.12, D / 2.2);
+
+    const plane = (w, h, mat) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); m.receiveShadow = true; return m; };
+    const floor = plane(W, D, M.floor); floor.rotation.x = -Math.PI / 2;
+    const ceil = plane(W, D, M.ceil); ceil.rotation.x = Math.PI / 2; ceil.position.y = H;
+    const back = plane(W, H, M.wall); back.position.set(0, H / 2, -D / 2);
+    const front = plane(W, H, M.wall); front.position.set(0, H / 2, D / 2); front.rotation.y = Math.PI;
+    const left = plane(D, H, M.wall); left.position.set(-W / 2, H / 2, 0); left.rotation.y = Math.PI / 2;
+    const right = plane(D, H, M.wall); right.position.set(W / 2, H / 2, 0); right.rotation.y = -Math.PI / 2;
+    ceil.userData.cut = front.userData.cut = true; // 3인칭에서는 천장과 앞 벽을 걷어 낸다
+    roomG.add(floor, ceil, back, front, left, right);
+
+    // 걸레받이
+    const bh = 0.09, bt = 0.016;
+    const frontBase = box(W, bh, bt, M.white, 0, bh / 2, D / 2 - bt / 2, false);
+    frontBase.userData.cut = true;
+    roomG.add(
+      box(W, bh, bt, M.white, 0, bh / 2, -D / 2 + bt / 2, false),
+      frontBase,
+      box(bt, bh, D, M.white, -W / 2 + bt / 2, bh / 2, 0, false),
+      box(bt, bh, D, M.white, W / 2 - bt / 2, bh / 2, 0, false));
+
+    // 왼쪽 벽의 창
+    const wx = -W / 2 + 0.006, wy = 1.55, wz = 0.3, ww = 1.5, wh = 1.25, f = 0.06;
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), M.pane);
+    pane.position.set(wx, wy, wz);
+    pane.rotation.y = Math.PI / 2;
+    roomG.add(pane,
+      box(0.05, f, ww + f * 2, M.white, wx + 0.02, wy + wh / 2 + f / 2, wz, false),
+      box(0.09, f, ww + f * 2 + 0.06, M.white, wx + 0.04, wy - wh / 2 - f / 2, wz, false),
+      box(0.05, wh, f, M.white, wx + 0.02, wy, wz - ww / 2 - f / 2, false),
+      box(0.05, wh, f, M.white, wx + 0.02, wy, wz + ww / 2 + f / 2, false),
+      box(0.035, wh, 0.035, M.white, wx + 0.015, wy, wz, false),
+      box(0.035, 0.035, ww, M.white, wx + 0.015, wy, wz, false));
+
+    // 천장 등(어두울 때 켜진다)
+    const lampDisk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.05, 32), M.ceilLamp);
+    lampDisk.position.set(0, H - 0.025, 0);
+    lampDisk.userData.cut = true;
+    roomG.add(lampDisk);
+    ceilLight.position.set(0, H - 0.2, 0);
+
+    // 오른쪽 벽의 문. 걸어가거나 누르면 밖(마을)으로 나간다.
+    const dz = L.doorZ, dxw = W / 2;
+    const door = box(0.05, 2.02, 0.86, M.wood, dxw - 0.03, 1.01, dz, false);
+    door.userData.kind = 'door';
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.032, 20, 14), M.metal);
+    knob.position.set(dxw - 0.08, 1.0, dz - 0.33);
+    const doorSign = sign([['밖으로', 700, INK]], 0.3, 0.085);
+    doorSign.castShadow = false;
+    doorSign.rotation.y = -Math.PI / 2;
+    doorSign.position.set(dxw - 0.058, 1.6, dz);
+    doorSign.userData.kind = 'door';
+    roomG.add(door, knob, doorSign,
+      box(0.07, 2.1, 0.07, M.white, dxw - 0.035, 1.05, dz - 0.465, false),
+      box(0.07, 2.1, 0.07, M.white, dxw - 0.035, 1.05, dz + 0.465, false),
+      box(0.07, 0.08, 1.0, M.white, dxw - 0.035, 2.09, dz, false),
+      box(0.55, 0.012, 0.8, M.rugEdge, dxw - 0.5, 0.006, dz, false));
+    roomPicks = [door, doorSign];
+
+    // 뒤쪽 벽의 시계. 바늘은 지금 시각을 가리킨다.
+    const ck = new THREE.Group();
+    ck.position.set(W / 2 - 1.8, 1.95, -D / 2 + 0.02);
+    const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.03, 48), M.white);
+    dial.rotation.x = Math.PI / 2;
+    dial.castShadow = true;
+    ck.add(dial);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const tick = new THREE.Mesh(new THREE.BoxGeometry(0.008, i % 3 ? 0.018 : 0.034, 0.004), M.metal);
+      tick.position.set(Math.sin(a) * 0.14, Math.cos(a) * 0.14, 0.018);
+      tick.rotation.z = -a;
+      ck.add(tick);
+    }
+    const hand = (w, len, z) => {
+      const pivot = new THREE.Group();
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, len, 0.004), M.metal);
+      m.position.set(0, len / 2 - 0.012, z);
+      pivot.add(m);
+      ck.add(pivot);
+      return pivot;
+    };
+    clock = { h: hand(0.012, 0.085, 0.021), m: hand(0.008, 0.125, 0.026) };
+    roomG.add(ck);
+
+    // 햇빛이 드는 방향과 그림자 범위
+    sun.position.set(-W / 2 - 1.5, 4.4, 3.4);
+    sun.target.position.set(W * 0.12, 0.4, -D / 2 + 0.3);
+    const sc = sun.shadow.camera;
+    const reach = Math.max(W, D) / 2 + 2.2;
+    sc.left = -reach; sc.right = reach; sc.top = reach; sc.bottom = -reach;
+    sc.near = 0.5; sc.far = 24;
+    sc.updateProjectionMatrix();
+    applyLight();
+    applyCut();
+  }
+
+  /* ---------- 가구와 책 ---------- */
+
+  let picks = [];                // 누를 수 있는 것
+  const bookMeshes = new Map();  // 책 id -> 물체
+
+  function bookDims(s) {
+    return {
+      t: clamp(0.026, 0.02 + (s.w - 2.5) * 0.0074, 0.056), // 쪽수가 많을수록 두껍다
+      h: C.clear * s.ht / 100,
+      d: 0.15 + ((s.ht - 80) / 17) * 0.03,
+    };
+  }
+
+  function buildCase(c, at, fresh) {
+    const g = new THREE.Group();
+    g.position.z = -C.depth / 2; // 원점을 책장 바닥 가운데로
+    const tag = { kind: 'case', id: c.id, item: 'case:' + c.id };
+    const add = m => { m.userData = { ...m.userData, ...tag }; g.add(m); picks.push(m); };
+    const hw = C.innerW / 2;
+
+    add(box(C.side, C.h, C.depth, M.wood, -hw - C.side / 2, C.h / 2, C.depth / 2));
+    add(box(C.side, C.h, C.depth, M.wood, hw + C.side / 2, C.h / 2, C.depth / 2));
+    add(box(C.innerW, C.h - C.plinth, 0.012, M.woodDark, 0, C.plinth + (C.h - C.plinth) / 2, 0.006));
+    add(box(C.innerW, C.plinth, C.depth - 0.03, M.woodDark, 0, C.plinth / 2, (C.depth - 0.03) / 2));
+    for (let k = 0; k <= B.ROWS; k++) {
+      add(box(C.innerW, C.board, C.depth, M.wood, 0, C.plinth + k * (C.clear + C.board) + C.board / 2, C.depth / 2));
+    }
+
+    const list = B.shown(c.id);
+    for (let r = 0; r < B.ROWS; r++) {
+      const slice = list.slice(r * B.ROW, (r + 1) * B.ROW);
+      const specs = slice.map(b => B.spec(b));
+      const dims = specs.map(bookDims);
+      const sum = dims.reduce((a, d) => a + d.t, 0);
+      const k = Math.min(1, (C.innerW - 0.012) / (sum || 1));
+      const y0 = C.plinth + (B.ROWS - 1 - r) * (C.clear + C.board) + C.board;
+      let cur = -hw + 0.006;
+      slice.forEach((b, i) => {
+        const s = specs[i], d = dims[i], t = d.t * k;
+        const H = 640, W = Math.max(28, Math.round(H * t / d.h));
+        const tex = cached(`s|${b.title}|${b.color}|${b.author}|${b.n}|${s.band}|${W}|${b.rating || 0}`, () => drawSpine(b, s, W, H));
+        const spine = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82, envMapIntensity: envI });
+        const cover = clothMat(s.c);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(t - 0.0012, d.h, d.d), [cover, cover, M.page, M.page, spine, M.page]);
+        const z = C.depth - 0.014 - d.d / 2 - (s.dx + 6) * 0.0009;
+        m.position.set(cur + t / 2, y0 + d.h / 2, z);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.userData = { kind: 'book', id: b.id, where: c.id, base: z, z0: z, axis: 'z', off: 0, own: [spine], label: (b.author ? `${b.title} · ${b.author}` : b.title) + (b.rating ? ` · ★${b.rating}` : '') };
+        if (fresh.has(b.id) && !calm()) { m.userData.anim = { t: -fresh.get(b.id) / 1000, from: 0.3 }; m.position.z = z + 0.3; }
+        g.add(m);
+        picks.push(m);
+        bookMeshes.set(b.id, m);
+        cur += t;
+      });
+    }
+
+    // 번호판
+    const n = list.length;
+    const parts = [[c.name, 700, INK], [`${n}/${B.CAP}`, 500, '#5d564c']];
+    if (n >= B.CAP) parts.push(['꽉 참', 700, STAMP]);
+    const plate = sign(parts, 0.36, 0.078);
+    plate.position.set(-hw + 0.17, C.h + 0.039, C.depth - 0.02);
+    plate.rotation.x = -0.12;
+    plate.userData = { ...plate.userData, ...tag };
+    g.add(plate);
+    picks.push(plate);
+    return placed(g, at);
+  }
+
+  function buildMore() {
+    const g = new THREE.Group();
+    g.position.z = -C.depth / 2;
+    const geo = new THREE.BoxGeometry(C.outerW, C.h, C.depth);
+    const line = new THREE.LineSegments(new THREE.EdgesGeometry(geo), M.dash);
+    line.computeLineDistances();
+    line.position.set(0, C.h / 2, C.depth / 2);
+    const vol = new THREE.Mesh(geo, M.ghost);
+    vol.position.copy(line.position);
+    vol.userData = { kind: 'more' };
+    const label = sign([['+', 500, INK], ['책장 하나 더 놓기', 700, INK]], 0.56, 0.11);
+    label.castShadow = false;
+    label.position.set(0, 1.02, C.depth + 0.004);
+    label.userData = { ...label.userData, kind: 'more' };
+    g.add(line, vol, label);
+    picks.push(vol, label);
+    return placed(g, L.more);
+  }
+
+  function buildDesk(fresh) {
+    const g = new THREE.Group();
+    g.position.z = -(DESK.d / 2 + 0.02); // 원점을 책상 바닥 가운데로
+    const tag = { kind: 'desk', item: 'desk' };
+    const add = m => { m.userData = { ...m.userData, ...tag }; g.add(m); picks.push(m); };
+    const zc = DESK.d / 2 + 0.02;
+
+    if (!put(g, 'desk', { box: [DESK.w, DESK.h, DESK.d] }, 0, 0, zc, 0, tag, picks)) {
+      add(box(DESK.w, 0.04, DESK.d, M.wood, 0, DESK.h - 0.02, zc));
+      add(box(0.05, DESK.h - 0.04, 0.05, M.wood, -DESK.w / 2 + 0.06, (DESK.h - 0.04) / 2, 0.08));
+      add(box(0.05, DESK.h - 0.04, 0.05, M.wood, -DESK.w / 2 + 0.06, (DESK.h - 0.04) / 2, DESK.d - 0.04));
+      const dw = 0.42, dh = DESK.h - 0.14;
+      const dx = DESK.w / 2 - dw / 2 - 0.02;
+      add(box(dw, dh, DESK.d - 0.06, M.wood, dx, 0.1 + dh / 2, zc));
+      for (let i = 0; i < 3; i++) {
+        const y = 0.1 + dh * (i + 0.5) / 3;
+        add(box(dw - 0.04, dh / 3 - 0.02, 0.014, M.woodDark, dx, y, DESK.d - 0.003));
+        add(box(0.1, 0.012, 0.02, M.metal, dx, y, DESK.d + 0.012));
+      }
+    }
+
+    // 의자. 책상 위 책을 가리지 않게 낮은 것을 옆으로 빼 둔다.
+    const cx = -0.22, cz = DESK.d + 0.3;
+    if (!put(g, 'chair', { h: 0.78 }, cx, 0, cz, Math.PI + 0.35, tag, picks)) {
+      const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.165, 0.04, 36), M.wood);
+      seat.position.set(cx, 0.45, cz - 0.18);
+      seat.castShadow = true;
+      seat.receiveShadow = true;
+      add(seat);
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => add(box(0.03, 0.43, 0.03, M.woodDark, cx + sx * 0.1, 0.215, cz - 0.18 + sz * 0.1)));
+    }
+    put(g, 'plant2', { h: 0.26 }, DESK.w / 2 - 0.48, DESK.h, 0.17);
+
+    // 스탠드
+    const lx = DESK.w / 2 - 0.2, lz = 0.2, ly = DESK.h;
+    const cyl = (rt, rb, h, mat, y, open) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 28, 1, !!open), mat);
+      m.position.set(lx, y, lz);
+      m.castShadow = !open;
+      return m;
+    };
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), M.bulb);
+    bulb.position.set(lx, ly + 0.37, lz);
+    if (!put(g, 'lampTable', { h: 0.46 }, lx, ly, lz)) {
+      g.add(cyl(0.085, 0.095, 0.02, M.metal, ly + 0.01), cyl(0.011, 0.011, 0.36, M.metal, ly + 0.2), cyl(0.07, 0.14, 0.15, M.shade, ly + 0.4, true), bulb);
+    }
+    { // 스탠드 불빛을 책상이 놓인 자리와 방향에 맞춘다
+      const at = L.items.desk, ax = axes(at), lzc = lz - (DESK.d / 2 + 0.02);
+      lampLight.position.set(at.x + ax.tng.x * lx + ax.n.x * lzc, ly + 0.34, at.z + ax.tng.z * lx + ax.n.z * lzc);
+    }
+
+    // 눕혀 쌓은 책. 한 더미에 열 권, 책상에 세 더미까지, 나머지는 옆 바닥에
+    const list = B.inPlace('desk');
+    for (let i = 0; i < list.length; i += B.PILE) {
+      const p = i / B.PILE;
+      const px = p < 3 ? -DESK.w / 2 + 0.2 + p * 0.31 : DESK.w / 2 + 0.32 + (p - 3) * 0.33;
+      let y = p < 3 ? DESK.h : 0;
+      list.slice(i, i + B.PILE).forEach(b => {
+        const s = B.spec(b), d = bookDims(s);
+        const W = 512, H = Math.max(28, Math.round(W * d.t / d.h));
+        const tex = cached(`f|${b.title}|${b.color}|${b.author}|${b.n}|${s.band}|${H}`, () => drawFlat(b, s, W, H));
+        const spine = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.82, envMapIntensity: envI });
+        const cover = clothMat(s.c);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(d.h, d.t - 0.0012, d.d), [M.page, M.page, cover, cover, spine, M.page]);
+        const yy = y + d.t / 2;
+        const fz = zc + 0.06 - (s.dx + 6) * 0.002;
+        m.position.set(px + s.dx * 0.004, yy, fz);
+        m.rotation.y = s.dx * 0.012;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.userData = { kind: 'book', id: b.id, where: 'desk', base: yy, z0: fz, axis: 'y', off: 0, own: [spine], label: (b.author ? `${b.title} · ${b.author}` : b.title) + (b.rating ? ` · ★${b.rating}` : '') };
+        if (fresh.has(b.id) && !calm()) { m.userData.anim = { t: -fresh.get(b.id) / 1000, from: 0.28 }; m.position.y = yy + 0.28; }
+        g.add(m);
+        picks.push(m);
+        bookMeshes.set(b.id, m);
+        y += d.t;
+      });
+    }
+    return placed(g, L.items.desk);
+  }
+
+  // 들여놓은 가구 하나(책장과 책상 말고)
+  function buildDecor(id) {
+    const it = L.items[id];
+    const def = KIND[it.k];
+    const g = new THREE.Group();
+    const m = fitted('k:' + it.k, { s: KIT });
+    if (m) {
+      if (def.flat) m.traverse(o => { if (o.isMesh) { o.material = /Darker/.test(o.material.name) ? M.rugEdge : M.rug; o.castShadow = false; } });
+      g.add(m);
+      if (id === 'side') put(g, 'plant1', { h: 0.34 }, 0, m.userData.size[1], 0); // 처음 있던 협탁 위의 작은 화분
+    }
+    if (def.lamp) floorLight.position.set(it.x, 1.52, it.z);
+    g.traverse(o => { if (o.isMesh) o.userData = { ...o.userData, item: id }; });
+    return placed(g, it);
+  }
+
+  let editPicks = []; // 가구 옮기기에서 누를 수 있는 것(가구 전부)
+
+  const itemGroups = new Map(); // 가구 id -> 방에 놓인 묶음(끌어 옮기거나 잠깐 숨길 때 쓴다)
+
+  function buildFurniture(fresh) {
+    clearGroup(furnG);
+    picks = [...roomPicks];
+    bookMeshes.clear();
+    itemGroups.clear();
+    hovered = null;
+    texCache.forEach(e => { e.used = false; });
+    const add = (id, grp) => { itemGroups.set(id, grp); furnG.add(grp); };
+    B.state.cases.forEach((c, i) => add('case:' + c.id, buildCase(c, L.cases[i].at, fresh)));
+    if (!B.visiting) add('__more', buildMore()); // 남의 집에서는 책장을 놓을 수 없다
+    add('desk', buildDesk(fresh));
+    Object.keys(L.items).forEach(id => { if (id !== 'desk') add(id, buildDecor(id)); });
+    editPicks = [];
+    furnG.traverse(o => { if (o.isMesh && itemOf(o.userData)) editPicks.push(o); });
+    texCache.forEach((e, k) => { if (!e.used) { e.tex.dispose(); texCache.delete(k); } });
+    showMarker();
+    hideBlockers();
+  }
+
+  // 책장이나 책상을 가까이 볼 때, 그 앞을 가리는 가구는 잠깐 안 보이게 한다
+  function hideBlockers() {
+    const a = focus && L ? (focus === 'desk' ? L.items.desk : caseAt(focus)) : null;
+    const self = focus === 'desk' ? 'desk' : 'case:' + focus;
+    itemGroups.forEach((grp, id) => {
+      const flat = L && L.items[id] && KIND[L.items[id].k] && KIND[L.items[id].k].flat;
+      if (!a || id === self || flat) { grp.visible = true; return; }
+      const { n, tng } = axes(a);
+      const dx = grp.position.x - a.x, dz = grp.position.z - a.z;
+      const ahead = dx * n.x + dz * n.z, side = dx * tng.x + dz * tng.z;
+      grp.visible = !(ahead > 0.15 && ahead < 5.5 && Math.abs(side) < 1.4);
+    });
+  }
+
+  /* ---------- 캐릭터(3인칭에서 보이는 나) ---------- */
+
+  function buildAvatar() {
+    // 머리가 크고 몸이 짧은 꼬마. 키는 1m쯤.
+    const g = new THREE.Group();
+    const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, envMapIntensity: 0.45 });
+    const skin = mat('#f3cba8'), top = mat('#f2b84b'), pants = mat('#3d5a80'), hair = mat('#3a2a22'), shoe = mat('#5b4636'), cheek = mat('#f3a0a0'), eye = mat('#2a211c');
+    const part = (w, h, d, m, x, y, z, r = 0.3) => {
+      const o = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(w, h, d) * r), m);
+      o.position.set(x, y, z);
+      o.castShadow = true;
+      o.receiveShadow = true;
+      return o;
+    };
+    const limb = (w, h, d, m, x, y) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, y, 0);
+      pivot.add(part(w, h, d, m, 0, -h / 2, 0));
+      g.add(pivot);
+      return pivot;
+    };
+    const legL = limb(0.15, 0.24, 0.16, pants, -0.085, 0.26);
+    const legR = limb(0.15, 0.24, 0.16, pants, 0.085, 0.26);
+    legL.add(part(0.16, 0.07, 0.2, shoe, 0, -0.225, 0.02));
+    legR.add(part(0.16, 0.07, 0.2, shoe, 0, -0.225, 0.02));
+    g.add(part(0.36, 0.32, 0.26, top, 0, 0.4, 0, 0.35));
+    const armL = limb(0.1, 0.24, 0.12, top, -0.225, 0.53);
+    const armR = limb(0.1, 0.24, 0.12, top, 0.225, 0.53);
+    armL.add(part(0.1, 0.08, 0.11, skin, 0, -0.26, 0, 0.4));
+    armR.add(part(0.1, 0.08, 0.11, skin, 0, -0.26, 0, 0.4));
+    g.add(
+      part(0.5, 0.44, 0.44, skin, 0, 0.8, 0, 0.42),
+      part(0.54, 0.2, 0.48, hair, 0, 0.96, -0.01, 0.45),
+      part(0.54, 0.34, 0.14, hair, 0, 0.84, -0.19, 0.4),
+      part(0.5, 0.08, 0.06, hair, 0, 0.9, 0.2, 0.4),
+      part(0.05, 0.075, 0.02, eye, -0.1, 0.78, 0.222, 0.45),
+      part(0.05, 0.075, 0.02, eye, 0.1, 0.78, 0.222, 0.45),
+      part(0.07, 0.04, 0.015, cheek, -0.165, 0.71, 0.22, 0.45),
+      part(0.07, 0.04, 0.015, cheek, 0.165, 0.71, 0.22, 0.45));
+    g.userData.limbs = { legL, legR, armL, armR };
+    return g;
+  }
+  // 캐릭터는 받아 온 꼬마 모델을 쓴다. 못 불러오면 위에서 코드로 그린 꼬마를 그대로 쓴다.
+  const avatar = new THREE.Group();
+  let chibi = buildAvatar();
+  avatar.add(chibi);
+  scene.add(avatar);
+  let mixer = null;
+  let acts = null;
+  let walkW = 0;
+  let seated = false, sitW = 0; // 책 읽는 중이면 소파에 앉는다(걸으면 일어난다)
+  let avatarKey = '';
+
+  async function setAvatar(key) {
+    if (!key || key === avatarKey) return;
+    avatarKey = key;
+    let g;
+    try { g = await gltf.loadAsync(`models/people/character-${key}.glb`); } catch (e) { return; }
+    if (key !== avatarKey) return;
+    const obj = g.scene;
+    const bb = new THREE.Box3().setFromObject(obj);
+    const k = 1.15 / (bb.max.y - bb.min.y); // 키 1.15m
+    obj.scale.setScalar(k);
+    obj.position.y = -bb.min.y * k;
+    obj.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.receiveShadow = true;
+      o.frustumCulled = false;
+      o.material.envMapIntensity = 0.45;
+    });
+    avatar.clear();
+    avatar.add(obj);
+    avatar.add(held); // 손에 든 책은 캐릭터를 바꿔도 남는다
+    chibi = null;
+    mixer = null;
+    const idle = g.animations.find(a => a.name === 'idle');
+    const step = g.animations.find(a => a.name === 'walk');
+    if (idle && step) {
+      mixer = new THREE.AnimationMixer(obj);
+      acts = { idle: mixer.clipAction(idle), walk: mixer.clipAction(step) };
+      acts.idle.play();
+      acts.walk.play();
+      acts.walk.setEffectiveWeight(0);
+      walkW = 0;
+      const sitClip = g.animations.find(a => a.name === 'sit');
+      if (sitClip) { acts.sit = mixer.clipAction(sitClip); acts.sit.play(); acts.sit.setEffectiveWeight(0); }
+      sitW = 0;
+    }
+  }
+
+  /* ---------- 마을(문 밖) ---------- */
+
+  const townG = new THREE.Group();
+  townG.visible = false;
+  scene.add(townG);
+  let place = 'in';     // 'in': 집 안, 'town': 마을
+  let houses = [];      // 마을의 집: { id, doorX, doorZ, box }
+  let townPicks = [];
+  const TOWN = { w: 32, d: 24, road: 3 };
+  const PLAZA = { x: 0, z: 7.6, r: 3 }; // 마을 가운데 광장
+  const ROOFS = ['#d9694f', '#5b7fb4', '#6aa56a', '#9a6fb0', '#e0a03c'];
+
+  function grassTexture() {
+    const S = 512;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const g = cv.getContext('2d');
+    const r = seeded(5);
+    g.fillStyle = '#6fae4f';
+    g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 2600; i++) {
+      g.fillStyle = r() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(30,80,20,0.09)';
+      g.fillRect(r() * S, r() * S, 2 + r() * 3, 2 + r() * 3);
+    }
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(22, 16);
+    return t;
+  }
+  const soft = (c, r = 0.9) => new THREE.MeshStandardMaterial({ color: c, roughness: r, envMapIntensity: 0.4 });
+  const TM = {
+    grass: new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 1, envMapIntensity: 0.3 }),
+    path: soft('#d8c08c', 1),
+    stone: soft('#c9c2b3', 1),
+    stone2: soft('#a9a294', 1),
+    trunk: soft('#7a5a3c'),
+    leaf: soft('#4f9a52'),
+    leaf2: soft('#6bb45e'),
+    brick: soft('#b5694a'),
+    red: soft('#d9584a', 0.7),
+    glass: new THREE.MeshBasicMaterial({ color: '#fff3c4' }),
+    dark: new THREE.MeshBasicMaterial({ color: '#4b5563' }),
+    petals: ['#f6d04d', '#f08a8a', '#ffffff', '#c9a0e8'].map(c => soft(c, 0.8)),
+  };
+
+  function buildTown() {
+    clearGroup(townG);
+    townPicks = [];
+    houses = [];
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(TOWN.w + 36, TOWN.d + 30), TM.grass); // 걸어 다니는 곳보다 넓게 깔아 가장자리가 안 보이게
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    townG.add(ground);
+    const flat = (w, d, mat, x, z) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, 0.012, z);
+      m.receiveShadow = true;
+      townG.add(m);
+    };
+    flat(TOWN.w - 3, 1.9, TM.path, 0, TOWN.road);
+
+    const list = B.houses;
+    const gap = 6.4, w = 3.6, d = 3.2, h = 2.2, zc = -1.6;
+    const front = zc + d / 2;
+    list.forEach((hs, i) => {
+      const x = (i - (list.length - 1) / 2) * gap;
+      const tag = { kind: 'house', id: hs.id };
+      const parts = [[hs.name, 700, INK]];
+      if (hs.mine) parts.push(['내 집', 500, '#5d564c']);
+      else if (!hs.open) parts.push(['나만 보기', 700, STAMP]);
+      const hm = fitted(['houseA', 'houseB', 'houseC', 'houseD', 'houseE'][i % 5], { w });
+      if (hm) {
+        // 받아 온 집. 색은 그림 석 장을 돌려 가며 입힌다. 문패는 길가 팻말로 세운다.
+        hm.position.set(x, 0, front - hm.userData.size[2] / 2);
+        hm.rotation.y = HOUSE_TURN;
+        const own = [];
+        hm.traverse(o => {
+          if (!o.isMesh) return;
+          const m = o.material.clone();
+          m.map = houseSkins[i % houseSkins.length];
+          own.push(m);
+          o.material = m;
+          o.userData = { ...tag };
+          townPicks.push(o);
+        });
+        hm.userData.own = own;
+        const plate = sign(parts, 1.3, 0.24);
+        plate.position.set(x - 1.25, 1.02, front + 1.0);
+        plate.userData = { ...plate.userData, ...tag };
+        townG.add(hm, plate, box(0.07, 0.95, 0.07, M.wood, x - 1.25, 0.475, front + 0.96));
+        townPicks.push(plate);
+        put(townG, 'planter', { w: 0.62 }, x - 0.85, 0, front + 0.28);
+        put(townG, 'planter', { w: 0.62 }, x + 0.85, 0, front + 0.28);
+      } else {
+        const paint = B.PAINTS.find(p => p.id === hs.paint) || B.PAINTS[0];
+        const wallMat = soft(paint.wall, 0.95);
+        const roofMat = new THREE.MeshStandardMaterial({ color: ROOFS[i % ROOFS.length], roughness: 0.8, flatShading: true, envMapIntensity: 0.4 });
+        const body = box(w, h, d, wallMat, x, h / 2, zc);
+        body.userData = { ...tag, own: [wallMat, roofMat] };
+        const roofGeo = new THREE.ConeGeometry(1, 1.5, 4);
+        roofGeo.rotateY(Math.PI / 4);
+        const roof = new THREE.Mesh(roofGeo, roofMat);
+        roof.scale.set((w + 0.7) / Math.SQRT2, 1, (d + 0.7) / Math.SQRT2);
+        roof.position.set(x, h + 0.75, zc);
+        roof.castShadow = true;
+        roof.userData = tag;
+        const door = box(0.8, 1.3, 0.07, M.wood, x, 0.65, front + 0.03);
+        door.userData = tag;
+        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), M.metal);
+        knob.position.set(x + 0.27, 0.65, front + 0.08);
+        const plate = sign(parts, 1.8, 0.3);
+        plate.position.set(x, 1.72, front + 0.05);
+        plate.userData = { ...plate.userData, ...tag };
+        townG.add(body, roof, door, knob, plate, box(0.42, 0.9, 0.42, TM.brick, x + 0.95, h + 0.75, zc - 0.5));
+        [-1.1, 1.1].forEach(dx => {
+          townG.add(box(0.78, 0.68, 0.05, M.white, x + dx, 1.3, front + 0.02, false));
+          const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.52), hs.open ? TM.glass : TM.dark);
+          pane.position.set(x + dx, 1.3, front + 0.05);
+          townG.add(pane);
+        });
+        townPicks.push(body, roof, door, plate);
+      }
+      townG.add(box(0.08, 0.7, 0.08, M.white, x + 1.4, 0.35, front + 1.05), box(0.34, 0.22, 0.24, TM.red, x + 1.4, 0.8, front + 1.05));
+      flat(1.1, TOWN.road - front - 0.2, TM.path, x, (front + TOWN.road) / 2);
+      houses.push({ id: hs.id, name: hs.name, doorX: x, doorZ: front, box: [x - w / 2 - 0.28, x + w / 2 + 0.28, zc - d / 2 - 0.28, front + 0.28] });
+    });
+
+    // 마을 가운데 광장: 돌바닥, 게시판, 긴 의자, 등. 게시판에 글이 실제로 오가는 건 서버가 붙은 뒤다.
+    const stone = new THREE.Mesh(new THREE.CylinderGeometry(PLAZA.r, PLAZA.r, 0.05, 48), TM.stone);
+    stone.position.set(PLAZA.x, 0.025, PLAZA.z);
+    stone.receiveShadow = true;
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.06, 40), TM.stone2);
+    ring.position.set(PLAZA.x, 0.03, PLAZA.z);
+    ring.receiveShadow = true;
+    townG.add(stone, ring);
+    flat(1.5, PLAZA.z - PLAZA.r - TOWN.road + 0.6, TM.path, PLAZA.x, (TOWN.road + PLAZA.z - PLAZA.r) / 2);
+    const bz = PLAZA.z - PLAZA.r + 0.7; // 게시판은 광장 뒤쪽에서 앞을 본다
+    const boardTag = { kind: 'board' };
+    const panel = box(1.9, 1.05, 0.07, M.wood, PLAZA.x, 1.25, bz);
+    const title = sign([['광장 게시판', 700, INK]], 1.2, 0.2);
+    title.position.set(PLAZA.x, 1.55, bz + 0.04);
+    const note = sign([['글과 댓글이 올라올 자리', 500, '#5d564c']], 1.5, 0.17);
+    note.position.set(PLAZA.x, 1.15, bz + 0.04);
+    [panel, title, note].forEach(m => { m.userData = { ...m.userData, ...boardTag }; townPicks.push(m); });
+    townG.add(panel, title, note,
+      box(0.09, 1.7, 0.09, M.woodDark, PLAZA.x - 0.86, 0.85, bz),
+      box(0.09, 1.7, 0.09, M.woodDark, PLAZA.x + 0.86, 0.85, bz),
+      box(2.1, 0.09, 0.3, M.woodDark, PLAZA.x, 1.86, bz));
+    put(townG, 'k:benchCushion', { s: KIT }, PLAZA.x - 2.1, 0.05, PLAZA.z + 0.2, Math.PI / 2);
+    put(townG, 'k:benchCushion', { s: KIT }, PLAZA.x + 2.1, 0.05, PLAZA.z + 0.2, -Math.PI / 2);
+    [-1, 1].forEach(sx => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 2.3, 12), M.metal);
+      post.position.set(PLAZA.x + sx * 2.5, 1.15, PLAZA.z - 1.6);
+      post.castShadow = true;
+      const lampBall = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), M.bulb);
+      lampBall.position.set(PLAZA.x + sx * 2.5, 2.4, PLAZA.z - 1.6);
+      townG.add(post, lampBall);
+    });
+
+    // 둥근 나무, 덤불, 꽃
+    const r = seeded(11);
+    const ball = (rad, mat, x, y, z, sy = 1) => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(rad, 18, 14), mat);
+      m.scale.y = sy;
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      townG.add(m);
+    };
+    const tree = (x, z, k) => {
+      if (put(townG, ['tree1', 'tree2', 'tree3', 'tree4'][Math.floor(r() * 4)], { h: 2.6 * k }, x, 0, z, r() * 6.28)) return;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * k, 0.17 * k, 0.9 * k, 12), TM.trunk);
+      trunk.position.set(x, 0.45 * k, z);
+      trunk.castShadow = true;
+      townG.add(trunk);
+      ball(0.85 * k, r() > 0.5 ? TM.leaf : TM.leaf2, x, 1.45 * k, z, 0.92);
+    };
+    for (let x = -TOWN.w / 2 + 1.4; x < TOWN.w / 2 - 1; x += 2.5) tree(x + r() * 0.8, -TOWN.d / 2 + 1.5 + r() * 1.3, 0.9 + r() * 0.5);
+    [-3.2, 0.6, 4.6].forEach(z => { tree(-TOWN.w / 2 + 1.5 + r() * 0.6, z, 1 + r() * 0.3); tree(TOWN.w / 2 - 1.5 - r() * 0.6, z, 1 + r() * 0.3); });
+    for (let i = 0; i < list.length - 1; i++) {
+      const x = (i + 0.5 - (list.length - 1) / 2) * gap;
+      if (!put(townG, 'bushL', { h: 0.75 }, x - 0.4, 0, front - 0.5, r() * 6.28)) ball(0.5, TM.leaf2, x - 0.4, 0.32, front - 0.5, 0.7);
+      if (!put(townG, 'bush', { h: 0.5 }, x + 0.45, 0, front - 0.1, r() * 6.28)) ball(0.42, TM.leaf, x + 0.45, 0.28, front - 0.2, 0.7);
+    }
+    for (let i = 0; i < 46; i++) {
+      const x = (r() - 0.5) * (TOWN.w - 5);
+      const z = TOWN.road + (r() > 0.5 ? 1.3 + r() * 1.6 : -1.3 - r() * 0.7);
+      if (houses.some(hs => Math.abs(x - hs.doorX) < 0.9 && z < TOWN.road)) continue; // 문 앞 길은 비운다
+      if (Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.r + 0.3 || (Math.abs(x - PLAZA.x) < 1 && z > TOWN.road)) continue; // 광장과 그 길도 비운다
+      if (!put(townG, ['flowerR', 'flowerY', 'flowerP'][i % 3], { h: 0.34 }, x, 0, z, r() * 6.28)) ball(0.07, TM.petals[i % 4], x, 0.09, z);
+    }
+  }
+
+  function townSun() {
+    sun.position.set(-9, 16, 9);
+    sun.target.position.set(0, 0, -1);
+    const sc = sun.shadow.camera;
+    sc.left = -20; sc.right = 20; sc.top = 20; sc.bottom = -20;
+    sc.near = 0.5; sc.far = 50;
+    sc.updateProjectionMatrix();
+  }
+
+  /* ---------- 빛: 기기의 시계를 따른다 ---------- */
+
+  const mix = (a, b, k) => a + (b - a) * k;
+  const tint = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), k);
+  const smooth = (a, b, x) => { const t = clamp(0, (x - a) / (b - a), 1); return t * t * (3 - 2 * t); };
+  let lightKey = '';
+  let lightTick = 0;
+  const lightNow = () => {
+    const d = new Date();
+    return `${place}|${place === 'town' ? 'auto' : B.state.room.light || 'auto'}|${d.getHours()}:${d.getMinutes()}`;
+  };
+
+  // k: 0 한밤 ~ 1 한낮. warm: 해 뜰 녘과 질 녘에 1. 집 안은 "늘 낮/늘 밤"으로 고정할 수 있다.
+  function applyLight() {
+    const mode = place === 'town' ? 'auto' : B.state.room.light || 'auto';
+    const d = new Date();
+    const h = d.getHours() + d.getMinutes() / 60;
+    let k = Math.min(smooth(5.8, 7.4, h), 1 - smooth(17.4, 19.4, h));
+    if (mode === 'day') k = 1;
+    else if (mode === 'night') k = 0;
+    const warm = mode === 'auto' ? 1 - Math.abs(2 * k - 1) : 0;
+    lightKey = lightNow();
+    const sunCol = tint('#fff1dc', '#ffae6b', warm);
+    if (place === 'town') {
+      scene.background = tint(tint('#101826', '#bfe3f2', k), '#f3b98c', warm * 0.75);
+      hemi.color.copy(tint('#6f86b8', '#eef7ff', k));
+      hemi.groundColor.copy(tint('#1c2a1c', '#a6d483', k));
+      hemi.intensity = mix(0.22, 0.85, k);
+      sun.color.copy(k < 0.12 ? new THREE.Color('#9db4e8') : sunCol);
+      sun.intensity = mix(0.35, 2.5, k);
+      lampLight.intensity = ceilLight.intensity = floorLight.intensity = 0;
+      renderer.toneMappingExposure = mix(1.1, 0.92, k);
+      envI = mix(0.1, 0.4, k);
+    } else {
+      scene.background = tint('#0c0d11', '#24221f', k);
+      M.pane.color.copy(tint(tint('#141c2e', '#e4f0ff', k), '#ffc58c', warm * 0.7));
+      hemi.color.copy(tint('#8fa2c8', '#fff6e6', k));
+      hemi.groundColor.copy(tint('#2a2620', '#cdbfae', k));
+      hemi.intensity = mix(0.16, 0.95, k);
+      sun.color.copy(sunCol);
+      sun.intensity = mix(0, 2.6, k);
+      lampLight.intensity = mix(14, 1.4, k);
+      ceilLight.intensity = mix(13, 0, k);
+      floorLight.intensity = mix(11, 1.2, k);
+      M.shade.emissiveIntensity = mix(0.9, 0.25, k);
+      M.cream.emissiveIntensity = mix(0.85, 0.2, k);
+      M.ceilLamp.emissiveIntensity = mix(1, 0, k);
+      lampMats.forEach(m => { m.emissiveIntensity = mix(1, 0.3, k); });
+      renderer.toneMappingExposure = mix(1.15, 1, k);
+      envI = mix(0.07, 0.55, k);
+    }
+    const all = [...Object.values(M), ...Object.values(TM).flat(), ...clothMats.values(), ...kitMats];
+    all.forEach(m => { if (m.isMeshStandardMaterial) m.envMapIntensity = envI; });
+    bookMeshes.forEach(m => { m.material[4].envMapIntensity = envI; });
+  }
+
+  /* ---------- 걷기와 보기 ---------- */
+
+  const me = { x: 0, z: 0.4, yaw: 0, pitch: -0.07, face: 0, goal: null, step: 0, moving: false };
+  let view = '3p';    // '3p': 위에서 내려다보는 3인칭, '1p': 1인칭
+  try { if (localStorage.getItem('book-room.view') === '1p') view = '1p'; } catch (e) { /* 저장소를 못 쓰면 3인칭으로 */ }
+  let focus = null;   // 가까이 보는 자리: 책장 id, 'desk', 또는 null
+  let tween = null;
+  let hovered = null;
+  let drag = null;
+  let moved = false;
+  let hintGone = false;
+  let gateAt = 0;     // 문을 방금 지났으면 잠깐 다시 열리지 않게
+  const zooms = { in: 1, town: 1 }; // 걸어 다닐 때 얼마나 당겨 보는지(집 안은 1이면 방 전체)
+  let edit = false;   // 가구 옮기기 중
+  let picked = null;  // 옮기려고 고른 가구
+  let spawn = true;   // 다음에 방을 그릴 때 문 안쪽에 세운다
+  const keys = new Set();
+  const joy = { x: 0, y: 0 };
+  const MOVE = { w: [1, 0], s: [-1, 0], a: [0, -1], d: [0, 1] };
+  const ARROW = { arrowup: [1, 0], arrowdown: [-1, 0], arrowleft: [0, -1], arrowright: [0, 1] };
+
+  const quatLook = (pos, look) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, look, new THREE.Vector3(0, 1, 0)));
+  // 3인칭은 포켓몬 게임처럼 위에서 비스듬히 내려다본다. 각도는 늘 같다.
+  const TILT = THREE.MathUtils.degToRad(46);
+  const DIR3 = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT));
+  const q3 = quatLook(DIR3.clone(), new THREE.Vector3(0, 0, 0));
+  const third = () => view === '3p' || place === 'town' || edit; // 마을과 가구 옮기기는 늘 3인칭
+  const narrow = () => camera.aspect < 0.8;
+  const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const bounds = () => place === 'town'
+    ? [-TOWN.w / 2 + 1.2, TOWN.w / 2 - 1.2, -TOWN.d / 2 + 3.2, TOWN.d / 2 - 1.2]
+    : [-L.W / 2 + 0.4, L.W / 2 - 0.4, -L.D / 2 + 0.4, L.D / 2 - 0.4];
+
+  function applyCut() {
+    roomG.children.forEach(o => { if (o.userData.cut) o.visible = !third(); });
+  }
+
+  // 3인칭 카메라 자리. 집 안은 방 전체가 한 화면에 들어오게, 넘치면 캐릭터를 따라간다. 마을은 늘 따라간다.
+  function pose3() {
+    const t = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const tanH = t * camera.aspect;
+    let look, dist;
+    if (place === 'town') {
+      dist = clamp(17, 13 / (2 * tanH), 40) / zooms.town;
+      look = new THREE.Vector3(me.x, 0.5, me.z - 0.4);
+    } else {
+      const needW = L.W + 0.6;
+      const needV = L.D * Math.sin(TILT) + ROOM_H * Math.cos(TILT) + 0.8;
+      dist = Math.max(needW / (2 * tanH), needV / (2 * t)) / zooms.in; // 처음엔 방 전체가 한 화면에 들어온다. 당기면 캐릭터를 따라간다.
+      const sx = Math.max(0, L.W / 2 + 0.3 - dist * tanH);
+      const sz = Math.max(0, (needV / 2 - dist * t) / Math.sin(TILT));
+      look = new THREE.Vector3(clamp(-sx, me.x, sx), 0.75, -0.04 * L.D + clamp(-sz, me.z, sz));
+    }
+    return { pos: look.addScaledVector(DIR3, dist), quat: q3.clone() };
+  }
+
+  // 걸어 다닐 때 카메라가 있을 자리
+  function walkPose() {
+    if (third()) return pose3();
+    return { pos: new THREE.Vector3(me.x, EYE, me.z), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(me.pitch, me.yaw, 0, 'YXZ')) };
+  }
+
+  const caseAt = id => (L.cases.find(c => c.id === id) || {}).at;
+  // 세계 좌표의 한 점이 책장 가운데에서 옆으로 얼마나 떨어져 있나
+  const lateral = (at, w) => w.clone().sub(new THREE.Vector3(at.x, 0, at.z)).dot(axes(at).tng);
+
+  // 가까이 볼 때 카메라가 있을 자리. 가구가 어느 쪽을 보든 그 앞에 선다.
+  function poseFor(id) {
+    const vf = THREE.MathUtils.degToRad(camera.fov);
+    const t = Math.tan(vf / 2);
+    const tanH = t * camera.aspect;
+    const at = id === 'desk' ? L.items.desk : caseAt(id);
+    if (!at) return null;
+    const { n, tng } = axes(at);
+    const spot = (u, y, out) => new THREE.Vector3(at.x, 0, at.z).addScaledVector(tng, u).addScaledVector(n, out).setY(y);
+    if (id === 'desk') {
+      const d = Math.max(1.05, (DESK.w * 1.1 / 2) / tanH);
+      return { pos: spot(-0.12, 0.84 + d * 0.42, d), look: spot(-0.12, 0.84, -0.1) };
+    }
+    // 떠 있는 조작(위의 이름표, 아래의 막대)에 가려지지 않는 자리에 책장이 꽉 차게 선다
+    const h = wrap.clientHeight;
+    const top = narrow() ? document.querySelector('.hud--tl').getBoundingClientRect().bottom + 12 : 22;
+    const bar = document.getElementById('focusbar');
+    const bottom = (bar.hidden ? (narrow() ? 104 : 56) : bar.offsetHeight) + 22 + 14;
+    const free = Math.max(0.35, (h - top - bottom) / h);
+    const objH = C.h + 0.11; // 번호판까지
+    const d0 = Math.max((objH / 2) / t / free, (C.outerW * 1.08 / 2) / tanH);
+    const shift = ((top + (h - top - bottom) / 2) - h / 2) / h * (2 * d0 * t);
+    const cy0 = objH / 2 + shift;
+    let u = 0, cy = cy0, d = d0;
+    if (fz.zoom > 1.01) { // 당겨 본 상태: 보이는 범위가 책장 밖으로 나가지 않게 가운데를 잡는다
+      d = d0 / fz.zoom;
+      const mx = Math.max(0, C.outerW / 2 + 0.04 - d * tanH);
+      const lo = Math.min(cy0, d * t - 0.14);
+      const hi = Math.max(cy0, objH - d * t + 0.34);
+      u = clamp(-mx, fz.cx == null ? -mx : fz.cx, mx);
+      cy = clamp(lo, fz.cy == null ? hi : fz.cy, hi);
+    }
+    return { pos: spot(u, cy, C.depth / 2 + d), look: spot(u, cy, -1) };
+  }
+
+  const fz = { zoom: 1, cx: null, cy: null }; // 가까이 볼 때 얼마나 당겼고 어디를 보는지(cx: 책장 가운데에서 옆으로)
+  let sel = -1;      // 화살표로 고른 책의 순번
+  let near = null;   // 걸어 다니다 가까이 온 것. 스페이스로 할 수 있다
+
+  function applyFocusPose() {
+    const p = focus && poseFor(focus);
+    if (!p) return;
+    tween = null;
+    camera.position.copy(p.pos);
+    camera.quaternion.copy(quatLook(p.pos, p.look));
+  }
+
+  function setZoom(z, fly) {
+    fz.zoom = clamp(1, z, 3.6);
+    emit('room:zoom', fz.zoom);
+    if (!focus || focus === 'desk') return;
+    const p = poseFor(focus);
+    if (fly) flyTo(p.pos, quatLook(p.pos, p.look));
+    else applyFocusPose();
+  }
+
+  // 지금 서 있는 곳에서 가장 가까운, 스페이스로 할 수 있는 것
+  function findNear() {
+    let best = null, bestD = Infinity;
+    const see = (kind, id, x, z, reach, label) => {
+      const dd = Math.hypot(me.x - x, me.z - z);
+      if (dd < reach && dd < bestD) { bestD = dd; best = { kind, id, label }; }
+    };
+    if (place === 'town') {
+      houses.forEach(hs => see('house', hs.id, hs.doorX, hs.doorZ + 0.5, 1.5, `${hs.name} 들어가기`));
+      see('board', 'board', PLAZA.x, PLAZA.z - PLAZA.r + 1.6, 1.5, '게시판 보기');
+    }
+    else {
+      const front = (at, out) => { const { n } = axes(at); return [at.x + n.x * out, at.z + n.z * out]; };
+      L.cases.forEach(c => { const [x, z] = front(c.at, C.depth / 2 + 0.5); see('case', c.id, x, z, 1.15, `${c.name} 보기`); });
+      const [dx, dz] = front(L.items.desk, DESK.d / 2 + 0.5);
+      see('desk', 'desk', dx, dz, 1.25, '책상 보기');
+      see('door', 'door', L.W / 2 - 0.4, L.doorZ, 1.25, '밖으로 나가기');
+      if (!B.visiting) { const [x, z] = front(L.more, C.depth / 2 + 0.5); see('more', 'more', x, z, 1, '책장 하나 더 놓기'); }
+    }
+    return best;
+  }
+
+  // 스페이스(또는 화면의 버튼): 가까이 있는 것에 들어가거나, 고른 책을 펼친다
+  function act() {
+    if (tween || edit) return;
+    if (focus) { if (hovered) emit('room:pick', { kind: 'book', id: hovered.userData.id }); return; }
+    if (!near) return;
+    if (near.kind === 'case') setFocus(near.id);
+    else if (near.kind === 'desk') setFocus('desk');
+    else if (near.kind === 'more') emit('room:pick', { kind: 'more' });
+    else if (near.kind === 'house') gate({ kind: 'house', id: near.id });
+    else if (near.kind === 'board') emit('room:pick', { kind: 'board' });
+    else gate({ kind: 'door' });
+  }
+
+  // 가까이 보는 중에 화살표로 책을 고른다
+  function stepSel(k) {
+    const desk = focus === 'desk';
+    const list = desk ? B.inPlace('desk') : B.shown(focus);
+    if (!list.length) return;
+    const step = desk ? (k === 'arrowup' || k === 'arrowright' ? 1 : -1)
+      : k === 'arrowleft' ? -1 : k === 'arrowright' ? 1 : k === 'arrowup' ? -B.ROW : B.ROW;
+    sel = sel < 0 ? 0 : clamp(0, sel + step, list.length - 1);
+    const m = bookMeshes.get(list[sel].id);
+    if (!m) return;
+    const w = m.getWorldPosition(new THREE.Vector3());
+    if (!desk && fz.zoom > 1.01) { fz.cx = lateral(caseAt(focus), w); fz.cy = w.y; applyFocusPose(); }
+    setHover(m);
+    const v = w.clone().project(camera);
+    const r = canvas.getBoundingClientRect();
+    tip.style.left = (r.left + (v.x + 1) / 2 * r.width) + 'px';
+    tip.style.top = (r.top + (1 - v.y) / 2 * r.height) + 'px';
+  }
+
+  function flyTo(pos, quat, after) {
+    if (calm()) { camera.position.copy(pos); camera.quaternion.copy(quat); tween = null; if (after) after(); return; }
+    tween = { p0: camera.position.clone(), q0: camera.quaternion.clone(), p1: pos, q1: quat, t: 0, dur: 0.75, after };
+  }
+
+  // at: 누른 곳(세계 좌표). 당겨 볼 때 그곳이 가운데 오게 한다.
+  function setFocus(id, quiet, at) {
+    if (place === 'town' || edit) id = null;
+    if (id && !poseFor(id)) id = null;
+    const was = focus;
+    focus = id;
+    if (id !== was) {
+      // 폰처럼 좁은 화면에서는 처음부터 당겨서 보여 준다
+      const a = id && id !== 'desk' && at ? caseAt(id) : null;
+      fz.zoom = id && id !== 'desk' && narrow() ? 2.4 : 1;
+      fz.cx = a ? lateral(a, at) : null;
+      fz.cy = a ? at.y : null;
+      sel = -1;
+      emit('room:zoom', fz.zoom);
+    }
+    me.goal = null;
+    setHover(null);
+    if (id) {
+      const p = poseFor(id);
+      flyTo(p.pos, quatLook(p.pos, p.look));
+    } else if (was) {
+      // 보던 가구 앞에 서서 그 가구를 본다
+      const a = was === 'desk' ? L.items.desk : caseAt(was);
+      if (a) {
+        const { n } = axes(a);
+        const out = (was === 'desk' ? DESK.d / 2 : C.depth / 2) + 0.95;
+        me.x = clamp(-L.W / 2 + 0.4, a.x + n.x * out, L.W / 2 - 0.4);
+        me.z = clamp(-L.D / 2 + 0.4, a.z + n.z * out, L.D / 2 - 0.4);
+        me.face = Math.atan2(-n.x, -n.z);
+        me.yaw = Math.atan2(n.x, n.z);
+      }
+      me.pitch = -0.07;
+      const p = walkPose();
+      flyTo(p.pos, p.quat);
+    }
+    hideBlockers();
+    if (!quiet && was !== focus) emit('room:focus', focus);
+  }
+
+  function applyView(fly) {
+    camera.fov = third() ? 30 : (narrow() ? 72 : 58);
+    camera.updateProjectionMatrix();
+    canvas.classList.toggle('is-3p', third());
+    applyCut();
+    if (!L) return;
+    const p = focus ? poseFor(focus) : null;
+    if (p) { tween = null; camera.position.copy(p.pos); camera.quaternion.copy(quatLook(p.pos, p.look)); return; }
+    const w = walkPose();
+    if (fly) flyTo(w.pos, w.quat);
+    else { tween = null; camera.position.copy(w.pos); camera.quaternion.copy(w.quat); }
+  }
+
+  function setView(v) {
+    if ((v !== '1p' && v !== '3p') || v === view || place === 'town' || edit) return;
+    view = v;
+    try { localStorage.setItem('book-room.view', v); } catch (e) { /* 다음에 3인칭으로 열릴 뿐이다 */ }
+    me.goal = null;
+    moved = false;
+    hintGone = false;
+    document.getElementById('walk-hint').classList.remove('is-gone');
+    applyView(!focus);
+    emit('room:view', view);
+  }
+
+  /* ---------- 가구 옮기기 ---------- */
+
+  const marker = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, depthWrite: false }));
+  marker.rotation.x = -Math.PI / 2;
+  marker.visible = false;
+  scene.add(marker);
+
+  const itemOf = u => u.item || (u.kind === 'book' ? (u.where === 'desk' ? 'desk' : 'case:' + u.where) : null);
+  const isCase = id => id.startsWith('case:');
+  const itemAt = id => (isCase(id) ? caseAt(id.slice(5)) : L.items[id]);
+  const kindOf = id => (isCase(id) ? 'case' : (L.items[id] || {}).k);
+  const itemName = id => (isCase(id) ? (L.cases.find(c => c.id === id.slice(5)) || {}).name : id === 'desk' ? '책상' : (KIND[kindOf(id)] || {}).name);
+
+  // 가구 밑에 깔리는 표시. bad면 빨갛게(놓을 수 없는 자리).
+  function markAt(kind, at, bad) {
+    const [x0, x1, z0, z1] = rectOf(kind, at, 0.08);
+    marker.visible = true;
+    marker.position.set((x0 + x1) / 2, 0.035, (z0 + z1) / 2);
+    marker.scale.set(x1 - x0, z1 - z0, 1);
+    marker.material.color.set(bad ? '#e0553f' : '#ffffff');
+  }
+  function showMarker(bad) {
+    const at = edit && picked && L ? itemAt(picked) : null;
+    marker.visible = false;
+    if (at) markAt(kindOf(picked), at, bad);
+  }
+
+  function setEdit(on) {
+    edit = !!on && place !== 'town' && !B.visiting;
+    picked = null;
+    if (edit && focus) { focus = null; emit('room:focus', null); }
+    me.goal = null;
+    showMarker();
+    if (L) applyView(true);
+    emit('room:edit', { on: edit });
+  }
+
+  // 그 종류의 가구를 그 자리에 놓을 수 있나. 칸(25cm)에 맞춘 자리와 안 되는 까닭을 돌려준다.
+  function spotFor(kind, id, x, z, r) {
+    const snap = v => Math.round(v * 4) / 4;
+    const [w, d] = footOf(kind);
+    const hw = (r % 2 ? d : w) / 2, hd = (r % 2 ? w : d) / 2;
+    const at = {
+      x: clamp(-L.W / 2 + hw + 0.02, snap(x), L.W / 2 - hw - 0.02),
+      z: clamp(-L.D / 2 + hd + 0.02, snap(z), L.D / 2 - hd - 0.02),
+      r,
+    };
+    const raw = [at.x - hw, at.x + hw, at.z - hd, at.z + hd];
+    const solid = kind === 'case' || kind === 'desk' || !KIND[kind].flat;
+    let bad = null;
+    if (solid) {
+      const others = L.obstacles.filter(o => o.id !== id);
+      if (raw[1] > L.W / 2 - 0.8 && raw[2] < L.doorZ + 0.6 && raw[3] > L.doorZ - 0.6) bad = '문 앞은 비워 둬야 해.';
+      else if (others.some(o => hits(raw, o.raw))) bad = '거기는 다른 가구와 겹쳐.';
+      else if (others.some(o => o.front && hits(raw, o.front))) bad = '책장 앞은 비워 둬야 책을 볼 수 있어.';
+      else if (kind === 'case') {
+        const fr = frontZone(at);
+        if (fr[0] < -L.W / 2 || fr[1] > L.W / 2 || fr[2] < -L.D / 2 || fr[3] > L.D / 2) bad = '책장 앞이 벽에 막혀. 앞을 비워 줘.';
+        else if (others.some(o => hits(fr, o.raw))) bad = '책장 앞에 다른 가구가 있어. 앞을 비워 줘.';
+      }
+    }
+    return { at, bad };
+  }
+
+  function tryMove(id, x, z, r) {
+    const s = spotFor(kindOf(id), id, x, z, r);
+    if (s.bad) {
+      showMarker(true);
+      setTimeout(() => showMarker(), 600);
+      emit('room:edit', { on: true, name: itemName(id), bad: s.bad });
+      return;
+    }
+    emit('room:place', { id, at: s.at });
+    emit('room:edit', { on: true, name: itemName(id) }); // 앞서 뜬 "안 돼" 안내를 지운다
+  }
+
+  function editTap(e) {
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObjects(editPicks, false)[0];
+    const id = hit && itemOf(hit.object.userData);
+    if (id && id !== picked) {
+      picked = id;
+      showMarker();
+      emit('room:edit', { on: true, name: itemName(id) });
+      return;
+    }
+    if (!picked) return;
+    const pt = ray.ray.intersectPlane(floorPlane, new THREE.Vector3());
+    if (pt) tryMove(picked, pt.x, pt.z, itemAt(picked).r);
+  }
+
+  function rotatePicked() {
+    if (!edit || !picked) return;
+    const at = itemAt(picked);
+    tryMove(picked, at.x, at.z, (at.r + 1) % 4);
+  }
+
+  // 가구를 새로 들인다. 캐릭터 가까운 빈자리를 찾아 놓고, 바로 옮길 수 있게 골라 둔다.
+  async function addItem(k) {
+    if (!KIND[k] || !L || place === 'town' || B.visiting) return;
+    await loadKind(k);
+    if (!edit) setEdit(true);
+    let found = null;
+    for (let ring = 0; ring <= 12 && !found; ring++) {
+      for (let i = 0; i < Math.max(1, ring * 8) && !found; i++) {
+        const a = (i / Math.max(1, ring * 8)) * Math.PI * 2;
+        const s = spotFor(k, null, me.x + Math.cos(a) * ring * 0.5, me.z - 0.8 + Math.sin(a) * ring * 0.5, 0);
+        if (!s.bad && Math.hypot(s.at.x - me.x, s.at.z - me.z) > 0.5) found = s.at;
+      }
+    }
+    if (!found) { emit('room:edit', { on: true, bad: '놓을 빈자리가 없어. 방을 넓히거나 가구를 빼 줘.' }); return; }
+    const id = 'i' + Date.now().toString(36);
+    picked = id;
+    emit('room:place', { id, at: found, k });
+    emit('room:edit', { on: true, name: KIND[k].name });
+  }
+
+  // 고른 가구를 방에서 뺀다. 책장과 책상은 여기서 못 뺀다.
+  function removePicked() {
+    if (!edit || !picked) return;
+    if (isCase(picked)) { emit('room:edit', { on: true, name: itemName(picked), bad: '책장은 꾸미기의 "치우기"로 치워.' }); return; }
+    if (picked === 'desk') { emit('room:edit', { on: true, name: '책상', bad: '책상은 뺄 수 없어. 책을 쌓아 두는 곳이라서.' }); return; }
+    const id = picked;
+    picked = null;
+    marker.visible = false;
+    emit('room:remove', { id });
+    emit('room:edit', { on: true });
+  }
+
+  function setHover(m) {
+    if (hovered === m) return;
+    hovered = m;
+    canvas.classList.toggle('is-point', !!m);
+    if (m && m.userData.label) { tip.textContent = m.userData.label; tip.hidden = false; }
+    else tip.hidden = true;
+  }
+
+  // 문이나 집 문턱을 지났다. 연달아 울리지 않게 잠깐 쉰다.
+  function gate(detail) {
+    const now = performance.now();
+    if (now - gateAt < 1200) return;
+    gateAt = now;
+    me.goal = null;
+    emit('room:pick', detail);
+  }
+
+  const ray = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  function hitAt(e) {
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    // 잠깐 숨겨 둔 가구는 건너뛴다(보이지 않는 것도 맞기 때문)
+    const seen = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+    const hit = ray.intersectObjects(place === 'town' ? townPicks : picks, false).find(h => seen(h.object));
+    return hit ? hit.object : null;
+  }
+
+  function pickAt(e) {
+    if (tween || cine) return;
+    if (edit) { editTap(e); return; }
+    const o = hitAt(e);
+    if (!o) {
+      // 3인칭에서는 바닥을 누르면 거기로 걸어간다
+      if (third() && !focus) {
+        const pt = ray.ray.intersectPlane(floorPlane, new THREE.Vector3());
+        const [x0, x1, z0, z1] = bounds();
+        if (pt && pt.x > x0 - 1.5 && pt.x < x1 + 1.5 && pt.z > z0 - 3 && pt.z < z1 + 1.5) {
+          me.goal = { x: clamp(x0, pt.x, x1), z: clamp(z0, pt.z, z1) };
+        }
+      }
+      return;
+    }
+    const u = o.userData;
+    if (u.kind === 'board') me.goal = { x: PLAZA.x, z: PLAZA.z - PLAZA.r + 1.6, pick: { kind: 'board' } }; // 게시판 앞으로 걸어간다
+    else if (u.kind === 'house') {
+      // 그 집 문 앞까지 걸어가서 들어간다
+      const hs = houses.find(hs => hs.id === u.id);
+      if (hs) me.goal = { x: hs.doorX, z: hs.doorZ + 0.3, pick: { kind: 'house', id: hs.id } };
+    }
+    else if (u.kind === 'door') {
+      if (third() && !focus) me.goal = { x: L.W / 2 - 0.45, z: L.doorZ, pick: { kind: 'door' } };
+      else emit('room:pick', { kind: 'door' });
+    }
+    else if (u.kind === 'more') emit('room:pick', { kind: 'more' });
+    else if (u.kind === 'book') {
+      if (focus === u.where) emit('room:pick', { kind: 'book', id: u.id });
+      else {
+        setFocus(u.where, false, o.getWorldPosition(new THREE.Vector3())); // 누른 책이 가운데 오게
+      }
+    }
+    else if (u.kind === 'case') { if (focus !== u.id) setFocus(u.id); }
+    else if (u.kind === 'desk') { if (focus !== 'desk') setFocus('desk'); }
+  }
+
+  const pts = new Map();   // 화면에 닿아 있는 손가락(또는 마우스)
+  let pinch = null;        // 두 손가락으로 벌리고 오므리는 중
+  let moving = null;       // 가구 옮기기에서 끌고 있는 가구
+  const ZOOM_RANGE = { in: [1, 4], town: [0.6, 2.5] };
+  const span = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  const aim = e => {
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+  };
+
+  canvas.addEventListener('pointerdown', e => {
+    if (cine) { skipCine(); return; } // 장면 중에 누르면 건너뛴다
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* 잡을 수 없는 포인터면 그냥 넘어간다 */ }
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      // 두 손가락: 벌리면 당겨 보고 오므리면 멀리 본다. 책장을 볼 때도, 걸어 다닐 때도 된다.
+      if (moving) { const g = itemGroups.get(moving.id); if (g) g.position.set(moving.from.x, 0, moving.from.z); showMarker(); }
+      const key = focus ? (focus === 'desk' ? null : 'focus') : place === 'town' ? 'town' : 'in';
+      pinch = key ? { key, d0: Math.max(10, span()), z0: key === 'focus' ? fz.zoom : zooms[key] } : null;
+      drag = null;
+      moving = null;
+      return;
+    }
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, t: performance.now() };
+    if (edit && !tween) {
+      // 가구를 잡았으면 끌어서 옮길 수 있다
+      aim(e);
+      const hit = ray.intersectObjects(editPicks, false)[0];
+      const id = hit && itemOf(hit.object.userData);
+      const pt = id && ray.ray.intersectPlane(floorPlane, new THREE.Vector3());
+      if (id && pt) { const at = itemAt(id); moving = { id, from: { ...at }, dx: at.x - pt.x, dz: at.z - pt.z, last: null }; }
+    }
+  });
+  canvas.addEventListener('pointermove', e => {
+    const p = pts.get(e.pointerId);
+    if (p) { p.x = e.clientX; p.y = e.clientY; }
+    if (pinch) {
+      if (pts.size === 2) {
+        const z = pinch.z0 * span() / pinch.d0;
+        if (pinch.key === 'focus') setZoom(z, false);
+        else { const [lo, hi] = ZOOM_RANGE[pinch.key]; zooms[pinch.key] = clamp(lo, z, hi); moved = true; }
+      }
+      return;
+    }
+    if (drag && e.pointerId === drag.id) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      drag.x = e.clientX; drag.y = e.clientY;
+      drag.moved += Math.abs(dx) + Math.abs(dy);
+      if (drag.moved > 6) setHover(null);
+      if (moving && drag.moved > 6) {
+        // 끄는 가구가 손을 따라온다. 놓을 수 없는 자리면 표시가 빨개진다.
+        aim(e);
+        const pt = ray.ray.intersectPlane(floorPlane, new THREE.Vector3());
+        if (pt) {
+          if (picked !== moving.id) { picked = moving.id; emit('room:edit', { on: true, name: itemName(picked) }); }
+          const kind = kindOf(moving.id);
+          const s = spotFor(kind, moving.id, pt.x + moving.dx, pt.z + moving.dz, moving.from.r);
+          moving.last = s;
+          const g = itemGroups.get(moving.id);
+          if (g) g.position.set(s.at.x, 0.07, s.at.z);
+          markAt(kind, s.at, !!s.bad);
+        }
+        return;
+      }
+      if (focus && focus !== 'desk' && !tween && fz.zoom > 1.01 && drag.moved > 6) {
+        // 당겨 본 책장을 끌어서 옮겨 본다
+        const a = caseAt(focus);
+        const rel = camera.position.clone().sub(new THREE.Vector3(a.x, 0, a.z));
+        const wpp = (2 * (rel.dot(axes(a).n) - C.depth / 2) * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / canvas.clientHeight;
+        fz.cx = rel.dot(axes(a).tng) - dx * wpp;
+        fz.cy = camera.position.y + dy * wpp;
+        applyFocusPose();
+        return;
+      }
+      if (!third() && !focus && !tween && drag.moved > 6) {
+        canvas.classList.add('is-grab');
+        me.yaw += dx * 0.0042;
+        me.pitch = clamp(-1.1, me.pitch + dy * 0.0042, 1.1);
+        moved = true;
+      }
+      return;
+    }
+    if (e.pointerType !== 'mouse' || tween) return;
+    const o = hitAt(e);
+    const u = o && o.userData;
+    if (u && u.kind === 'book' && focus === u.where) setHover(o);
+    else { setHover(null); canvas.classList.toggle('is-point', !!u); }
+    tip.style.left = e.clientX + 'px';
+    tip.style.top = e.clientY + 'px';
+  });
+  const endDrag = e => {
+    pts.delete(e.pointerId);
+    if (pinch) { if (pts.size < 2) pinch = null; drag = null; return; }
+    if (!drag || e.pointerId !== drag.id) return;
+    const click = drag.moved < 8 && performance.now() - drag.t < 600;
+    const mv = moving;
+    drag = null;
+    moving = null;
+    canvas.classList.remove('is-grab');
+    if (mv && !click) {
+      // 끌던 가구를 놓았다. 놓을 수 있는 자리면 거기에, 아니면 제자리로.
+      if (mv.last && !mv.last.bad) {
+        emit('room:place', { id: mv.id, at: mv.last.at });
+        emit('room:edit', { on: true, name: itemName(mv.id) }); // 앞서 뜬 "안 돼" 안내를 지운다
+      } else {
+        const g = itemGroups.get(mv.id);
+        if (g) g.position.set(mv.from.x, 0, mv.from.z);
+        showMarker();
+        if (mv.last) emit('room:edit', { on: true, name: itemName(mv.id), bad: mv.last.bad });
+      }
+      return;
+    }
+    if (click && e.type === 'pointerup') pickAt(e);
+  };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('pointerleave', () => setHover(null));
+
+  // 아이폰 사파리가 두 손가락 동작으로 화면 전체를 키우지 않게 한다
+  ['gesturestart', 'gesturechange'].forEach(t => canvas.addEventListener(t, e => e.preventDefault()));
+
+  // 휠(트랙패드의 두 손가락): 책장을 볼 때와 3인칭으로 걸을 때는 당기고 밀기, 1인칭에서는 둘러보기
+  canvas.addEventListener('wheel', e => {
+    if (tween) return;
+    if (focus) {
+      if (focus === 'desk') return;
+      e.preventDefault();
+      setZoom(fz.zoom * (e.deltaY < 0 ? 1.12 : 0.89), false);
+      return;
+    }
+    e.preventDefault();
+    if (third()) {
+      const key = place === 'town' ? 'town' : 'in';
+      const [lo, hi] = ZOOM_RANGE[key];
+      zooms[key] = clamp(lo, zooms[key] * (e.deltaY < 0 ? 1.1 : 0.91), hi);
+      return;
+    }
+    me.pitch = clamp(-1.1, me.pitch - e.deltaY * 0.0025, 1.1);
+    me.yaw -= e.deltaX * 0.0025;
+    moved = true;
+  }, { passive: false });
+
+  const busy = e => document.querySelector('dialog[open]') || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
+  addEventListener('keydown', e => {
+    if (cine) { skipCine(); return; }
+    if (busy(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 'v') { setView(view === '3p' ? '1p' : '3p'); return; }
+    if (k === ' ' || k === 'enter') {
+      if (/^(BUTTON|A)$/.test(e.target.tagName)) return; // 버튼 위에서는 버튼이 받는다
+      e.preventDefault();
+      act();
+      return;
+    }
+    if (focus && ARROW[k]) { e.preventDefault(); stepSel(k); return; }
+    if (!MOVE[k] && !ARROW[k]) return;
+    e.preventDefault();
+    keys.add(k);
+    if (focus) setFocus(null);
+  });
+  addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => keys.clear());
+
+  // 손잡이(휴대폰)
+  let joyId = null;
+  const knob = stick.firstElementChild;
+  const joyMove = e => {
+    const r = stick.getBoundingClientRect();
+    let dx = (e.clientX - (r.left + r.width / 2)) / 36, dy = (e.clientY - (r.top + r.height / 2)) / 36;
+    const len = Math.hypot(dx, dy);
+    if (len > 1) { dx /= len; dy /= len; }
+    joy.x = dx; joy.y = dy;
+    knob.style.transform = `translate(${dx * 28}px, ${dy * 28}px)`;
+  };
+  stick.addEventListener('pointerdown', e => { joyId = e.pointerId; stick.setPointerCapture(joyId); joyMove(e); if (focus) setFocus(null); });
+  stick.addEventListener('pointermove', e => { if (e.pointerId === joyId) joyMove(e); });
+  const joyEnd = e => { if (e.pointerId !== joyId) return; joyId = null; joy.x = joy.y = 0; knob.style.transform = ''; };
+  stick.addEventListener('pointerup', joyEnd);
+  stick.addEventListener('pointercancel', joyEnd);
+
+  /* ---------- 앉는 자리(소파), 손에 든 책, 다른 독자, 책 읽기 장면 ---------- */
+  // 소파 한 칸이 책 읽는 자리 하나다. spots: 가구 가운데에서 옆으로 떨어진 자리, out: 앞으로 나온 정도, y: 앉은 높이
+  // 값은 모델에서 잰 것이다(tools/glb_seat.py): 방석 윗면이 바닥에서 0.44m, 방석 가운데가 가구 가운데보다 0.09m 앞.
+  // 앉은 자세의 엉덩이가 캐릭터 발밑 기준 0.13m쯤 위라서 y는 0.3.
+  const SEATS = {
+    loungeChair: { spots: [0], out: 0.18, y: 0.32 },
+    loungeChairRelax: { spots: [0], out: 0.02, y: 0.32 },
+    loungeSofa: { spots: [-0.465, 0.465], out: 0.18, y: 0.32 },
+  };
+  // 책을 든 자리(캐릭터 기준)와 기울기. 소파에서는 무릎 위에, 책상에서는 책상 위에 펼친다.
+  const POSE = { sofa: { y: 0.3, z: 0.42, tilt: -1.15 }, desk: { y: 0.4, z: 0.44, tilt: -1.3 } };
+  // owner: 주인 자리(책상 의자)까지 넣는다. 내가 앉을 자리를 찾을 때는 내 집에서만 참이다.
+  function seatList(owner = !B.visiting) {
+    if (!L) return [];
+    const out = [];
+    Object.entries(L.items).forEach(([id, it]) => {
+      const def = SEATS[it.k];
+      if (!def) return;
+      const { n, tng } = axes(it);
+      // ent: 걸어 들어오는 쪽(소파는 앞쪽). 앉으면 그쪽을 본다.
+      def.spots.forEach((sx, i) => out.push({
+        id: `${id}:${i}`, item: id, kind: 'sofa', ent: n, tng, pose: POSE.sofa,
+        x: it.x + tng.x * sx + n.x * def.out, z: it.z + tng.z * sx + n.z * def.out,
+        y: def.y, face: it.r * Math.PI / 2,
+      }));
+    });
+    // 책상 의자는 그 집 주인 자리다. 손님이 아무리 와도 비어 있고, 손님은 앉을 수 없다.
+    const d = L.items.desk;
+    if (d && owner) {
+      const { n, tng } = axes(d);
+      out.push({
+        id: 'desk:0', item: 'desk', kind: 'desk', ent: n, tng, pose: POSE.desk, // 의자 뒤(책상 반대쪽)에서 걸어 들어와 책상을 보고 앉는다
+        x: d.x - tng.x * 0.22 + n.x * 0.59, z: d.z - tng.z * 0.22 + n.z * 0.59,
+        y: 0.36, face: d.r * Math.PI / 2 + Math.PI + 0.35,
+      });
+    }
+    return out;
+  }
+
+  const span2 = (a, b, k) => a + (b - a) * k; // a에서 b까지 k만큼
+  const part = (t, a, b) => clamp(0, (t - a) / (b - a), 1); // t가 a~b 사이 어디쯤인지(0~1)
+  const easeOut = k => 1 - Math.pow(1 - k, 3);
+  const easeInOut = k => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+  const easeBack = k => { const c = 2.4; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); }; // 넘쳤다 돌아온다
+
+  // 손에 든 책: 책등이 세로로 서고 두 표지가 양옆으로 열린다. 낮게 펼쳐 들어 얼굴을 가리지 않는다.
+  const paperMat = new THREE.MeshStandardMaterial({ color: '#f6f1e6', roughness: 0.92, side: THREE.DoubleSide });
+  function makeBook(color) {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.78 });
+    const hinges = [-1, 1].map(sx => {
+      const h = new THREE.Group();
+      const cover = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.24, 0.012), mat);
+      cover.position.x = sx * 0.085;
+      cover.castShadow = true;
+      const pages = new THREE.Mesh(new THREE.BoxGeometry(0.156, 0.224, 0.016), paperMat);
+      pages.position.set(sx * 0.081, 0, 0.014);
+      h.add(cover, pages);
+      g.add(h);
+      return h;
+    });
+    const leaves = [0, 1].map(() => {
+      const h = new THREE.Group();
+      const leaf = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.218), paperMat);
+      leaf.position.x = 0.075;
+      h.add(leaf);
+      g.add(h);
+      return h;
+    });
+    g.scale.setScalar(1.3);
+    // open: 0 닫힘 ~ 1 활짝(넘치면 더 젖혀진다). flick: 낱장 하나가 넘어간 정도(0~1)
+    const set = (open, flick = 1) => {
+      const a = (1 - open) * Math.PI / 2;
+      hinges[0].rotation.y = a;
+      hinges[1].rotation.y = -a;
+      leaves[0].rotation.y = span2(-a - 0.05, a - Math.PI + 0.05, flick);
+      leaves[1].rotation.y = -a - 0.1;
+    };
+    // 앉아서 읽는 자세. 가끔 한 장씩 넘긴다(phase로 사람마다 엇갈리게).
+    const hold = (now, phase, pose) => {
+      g.position.set(0, pose.y, pose.z);
+      g.rotation.set(pose.tilt, Math.PI, 0, 'YXZ');
+      const ph = (now / 1000 + phase) % 8;
+      set(0.8, ph < 0.6 ? easeOut(ph / 0.6) : 1);
+    };
+    return { g, mat, set, hold };
+  }
+  const myBook = makeBook('#3d5a80');
+  const held = myBook.g;
+  held.visible = false;
+  avatar.add(held);
+  let yawNow = null;  // 앉아 있을 때 몸이 향한 쪽(장면이 끝난 뒤 부드럽게 돌아온다)
+  let mySeat = null;  // 내가 앉은 자리
+
+  // 이 방에서 책 읽고 있는 다른 사람들(지금은 예시 이웃). 머리 위에 읽은 시간이 뜬다.
+  const readersG = new THREE.Group();
+  scene.add(readersG);
+  const tagsEl = document.getElementById('tags');
+  let npcs = [];
+  let readersKey = '';
+  let lastCount = -1;
+  const clockOf = sec => {
+    const t = Math.max(0, Math.floor(sec)), p = n => String(n).padStart(2, '0');
+    const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60);
+    return h ? `${h}:${p(m)}:${p(t % 60)}` : `${p(m)}:${p(t % 60)}`;
+  };
+  function makeTag(who) {
+    const el = document.createElement('div');
+    el.className = 'tag';
+    const label = document.createElement('i');
+    label.textContent = `${who} · 읽는 중`;
+    el.append(label, document.createElement('span'));
+    el.style.display = 'none';
+    if (tagsEl) tagsEl.append(el);
+    return el;
+  }
+  const myTag = makeTag('나');
+  const v3 = new THREE.Vector3();
+  function placeTag(el, x, y, z, text, show) {
+    if (show) v3.set(x, y, z).project(camera);
+    if (!show || v3.z > 1 || Math.abs(v3.x) > 1.05 || Math.abs(v3.y) > 1.05) { el.style.display = 'none'; return; }
+    el.style.display = '';
+    el.style.transform = `translate(-50%, -100%) translate(${((v3.x + 1) / 2 * wrap.clientWidth).toFixed(1)}px, ${((1 - v3.y) / 2 * wrap.clientHeight).toFixed(1)}px)`;
+    if (el.lastChild.textContent !== text) el.lastChild.textContent = text;
+  }
+
+  function buildReaders() {
+    const list = Array.isArray(B.readers) ? B.readers : [];
+    const seats = seatList(true); // 집주인은 책상 의자에 앉는다
+    const key = list.map(r => `${r.seat}/${r.avatar}`).join('|') + '#' + seats.map(s => `${s.id}/${s.x.toFixed(1)}/${s.z.toFixed(1)}/${s.face.toFixed(1)}`).join('|');
+    if (key === readersKey) return; // 바뀐 게 없다
+    readersKey = key;
+    npcs.forEach(n => { readersG.remove(n.g); n.tag.remove(); });
+    npcs = [];
+    list.forEach((r, i) => {
+      const seat = seats.find(s => s.item === r.seat);
+      if (!seat || npcs.some(n => n.seat === seat.id)) return;
+      const g = new THREE.Group();
+      g.position.set(seat.x, seat.y, seat.z);
+      g.rotation.y = seat.face;
+      const book = makeBook(r.color || '#7a4a8c');
+      g.add(book.g);
+      readersG.add(g);
+      const npc = { g, book, seat: seat.id, pose: seat.pose, t0: performance.now(), sec0: +r.sec || 0, mixer: null, tag: makeTag(r.who || '손님'), phase: 2.7 + i * 3.1 };
+      npcs.push(npc);
+      gltf.loadAsync(`models/people/character-${r.avatar}.glb`).then(m => {
+        if (!npcs.includes(npc)) return;
+        const obj = m.scene;
+        const bb = new THREE.Box3().setFromObject(obj);
+        const k = 1.15 / (bb.max.y - bb.min.y);
+        obj.scale.setScalar(k);
+        obj.position.y = -bb.min.y * k;
+        obj.traverse(o => {
+          if (!o.isMesh) return;
+          o.castShadow = true;
+          o.receiveShadow = true;
+          o.frustumCulled = false;
+          o.material.envMapIntensity = 0.45;
+        });
+        g.add(obj);
+        const sit = m.animations.find(a => a.name === 'sit');
+        if (sit) { npc.mixer = new THREE.AnimationMixer(obj); npc.mixer.clipAction(sit).play(); }
+      }).catch(() => { /* 모델을 못 불러오면 책과 시간표만 보인다 */ });
+    });
+  }
+
+  function stepReaders(dt, now) {
+    const inRoom = place !== 'town';
+    readersG.visible = inRoom;
+    const tags = inRoom && !focus && !cine && !edit;
+    npcs.forEach(n => {
+      if (n.mixer) n.mixer.update(dt);
+      n.book.hold(now, n.phase, n.pose);
+      placeTag(n.tag, n.g.position.x, n.g.position.y + 1.3, n.g.position.z, clockOf(n.sec0 + (now - n.t0) / 1000), tags);
+    });
+    const mine = seated && inRoom ? seatSpot() : null;
+    const sec = B.readSec;
+    placeTag(myTag, mine ? mine.x : 0, mine ? mine.y + 1.3 : 0, mine ? mine.z : 0, sec == null ? '' : clockOf(sec), tags && !!mine && sec != null && third());
+    const count = inRoom ? npcs.length + (mine ? 1 : 0) : 0;
+    if (count !== lastCount) { lastCount = count; emit('room:readers', count); }
+  }
+
+  // 내가 앉은 자리(소파를 치웠으면 null)
+  function seatSpot() {
+    return mySeat ? seatList().find(s => s.id === mySeat) || null : null;
+  }
+
+  // 그 점이 벽에 너무 붙었거나 가구 안인가(skip은 빼고 본다)
+  const roomLeft = p => Math.min(L.W / 2 - Math.abs(p.x), L.D / 2 - Math.abs(p.z));
+  const blockedAt = (x, z, skip) => roomLeft({ x, z }) < 0.25 || L.obstacles.some(o => o.id !== skip
+    && x > o.raw[0] - 0.2 && x < o.raw[1] + 0.2 && z > o.raw[2] - 0.2 && z < o.raw[3] + 0.2);
+  // 거기서 그쪽으로 얼마나 비어 있나
+  function clearRun(ox, oz, dx, dz, max, skip, from) {
+    let d = from;
+    while (d < max && !blockedAt(ox + dx * (d + 0.1), oz + dz * (d + 0.1), skip)) d += 0.1;
+    return d;
+  }
+
+  // 책 읽기 장면. 컷 셋: 책을 끼고 소파로 걸어온다 → 돌아서며 뛰어 앉는다 → 책을 들어 올려 촥 편다. 그리고 원래 보던 자리로 돌아간다.
+  // 소파가 놓인 방향과 그 둘레의 빈 곳에 맞춰 카메라 자리를 잡는다. 화면을 누르거나 아무 키나 누르면 건너뛴다.
+  const CINE_END = 4.5;
+  let cine = null;
+  function startCine() {
+    const s = seatSpot();
+    if (!s || calm()) return;
+    const front = clearRun(s.x, s.z, s.ent.x, s.ent.z, 3.2, s.item, 0.5); // 걸어 들어올 쪽이 얼마나 비었나
+    const fx = s.x + s.ent.x * Math.min(1, front), fz = s.z + s.ent.z * Math.min(1, front);
+    const sideA = clearRun(fx, fz, s.tng.x, s.tng.z, 3.4, s.item, 0.2);
+    const sideB = clearRun(fx, fz, -s.tng.x, -s.tng.z, 3.4, s.item, 0.2);
+    cine = { t: 0, s, front, sd: sideA >= sideB ? 1 : -1, side: Math.max(sideA, sideB), walk: 1, sit: 0 };
+    tween = null;
+    emit('room:cine', true);
+    stepCine(0);
+  }
+
+  function stepCine(dt) {
+    const c = cine, s = c.s;
+    if (!c.hold) c.t += dt;
+    const t = c.t;
+    const desk = s.kind === 'desk';
+    const P = (out, sideways, y) => new THREE.Vector3(s.x + s.ent.x * out + s.tng.x * sideways * c.sd, y, s.z + s.ent.z * out + s.tng.z * sideways * c.sd);
+    const far = Math.min(c.front, 2.6);      // 걸어오기 시작하는 곳(소파 앞)
+    const lat = c.side;                      // 카메라가 옆으로 설 수 있는 거리
+
+    // --- 캐릭터 ---
+    const go = easeInOut(part(t, 0, 1.45));              // 걸어온다
+    const jump = part(t, 1.55, 2.5);                     // 돌아서며 뛰어 앉는다
+    const jk = easeInOut(jump);
+    const out = span2(span2(far, 0.72, go), 0, jk);
+    const arc = Math.sin(jump * Math.PI) * 0.55;
+    avatar.position.set(s.x + s.ent.x * out, span2(0, s.y, jk) + arc, s.z + s.ent.z * out);
+    if (desk) { // 책상을 보고 걸어와 폴짝 앉고, 책을 펼 때 카메라 쪽으로 몸을 살짝 튼다
+      avatar.rotation.y = s.face - Math.sin(jump * Math.PI) * 0.5 * c.sd - (0.35 + 0.6 * c.sd) * easeOut(part(t, 2.9, 3.3));
+      yawNow = avatar.rotation.y;
+    } else {    // 소파를 보고 걷다가 반 바퀴 돌아 앉는다
+      avatar.rotation.y = s.face + Math.PI + Math.PI * jk * c.sd;
+      yawNow = s.face;
+    }
+    const land = part(t, 2.5, 2.95);                     // 앉는 순간 눌렸다 펴진다
+    const sq = 1 - Math.sin(land * Math.PI) * 0.16 * (1 - land);
+    avatar.scale.set(2 - sq, sq, 2 - sq);
+    c.walk = t < 1.5 ? 1 : 0;
+    c.sit = jump > 0.45 ? 1 : 0;
+    // 옆구리에 낀 책을 들어 올려 촥 편다
+    const up = easeOut(part(t, 3.0, 3.4));
+    const open = easeBack(part(t, 3.28, 3.75));
+    held.position.set(span2(0.27, 0, up), span2(0.42, s.pose.y, up) + Math.sin(up * Math.PI) * 0.16, span2(0.04, s.pose.z, up));
+    held.rotation.set(span2(0, s.pose.tilt, up), span2(Math.PI / 2, Math.PI, up), 0, 'YXZ');
+    myBook.set(open * 0.8, easeOut(part(t, 3.4, 4.0)));
+
+    // --- 카메라: 컷마다 자리가 바뀐다 ---
+    const tall = camera.aspect < 0.8; // 세로로 긴 화면은 더 넓게 잡는다
+    let p, look, fov, roll = 0;
+    if (t < 1.5) {
+      // 컷 1: 바닥 가까이에서 옆으로 따라가며 올려다본다
+      const k = part(t, 0, 1.5);
+      p = P(span2(far * 0.62, far * 0.4, k), Math.min(lat, 3.2), 0.35);
+      look = new THREE.Vector3(avatar.position.x, 0.72, avatar.position.z);
+      fov = tall ? 66 : 46;
+      roll = 0.07 * c.sd;
+    } else if (t < 2.95) {
+      // 컷 2: 위에서 비스듬히, 돌면서 내려온다
+      const k = easeOut(part(t, 1.5, 2.95));
+      p = P(Math.min(c.front - 0.2, span2(2.0, 2.7, k)), Math.min(lat, 1.7) * span2(1, 0.4, k), span2(2.8, 2.1, k));
+      look = new THREE.Vector3(s.x, 0.6, s.z).addScaledVector(s.ent, desk ? -0.2 : 0.25);
+      fov = tall ? 70 : 50;
+      roll = -0.05 * c.sd * (1 - k);
+    } else {
+      // 컷 3: 앞에서 가까이. 책이 펴지는 순간 한 번 당기고 살짝 흔들린다
+      const k = easeInOut(part(t, 2.95, 4.2));
+      const punch = Math.sin(part(t, 3.3, 3.75) * Math.PI);
+      const shake = t > 3.3 ? (1 - part(t, 3.3, 3.62)) * 0.014 : 0;
+      if (desk) { // 책상이 앞을 막으니 옆에서 본다
+        p = P(-0.2, Math.max(1.3, Math.min(c.side, span2(2.9, 2.5, k)) - punch * 0.2), span2(1.6, 1.45, k));
+        look = new THREE.Vector3(s.x, 0.9, s.z).addScaledVector(s.ent, -0.15);
+        fov = tall ? 60 : 38;
+      } else {
+        p = P(Math.min(c.front - 0.2, span2(2.9, 2.5, k) - punch * 0.22), Math.min(lat, 0.8), span2(1.3, 1.15, k));
+        look = new THREE.Vector3(s.x, 0.68, s.z).addScaledVector(s.ent, 0.1);
+        fov = tall ? 58 : 38;
+      }
+      p.x += Math.sin(t * 97) * shake;
+      p.y += Math.sin(t * 131) * shake;
+    }
+    p.x = clamp(-L.W / 2 + 0.25, p.x, L.W / 2 - 0.25);
+    p.z = clamp(-L.D / 2 + 0.25, p.z, L.D / 2 - 0.25);
+    if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    camera.position.copy(p);
+    camera.quaternion.copy(quatLook(p, look));
+    if (roll) camera.rotateZ(roll);
+
+    // 걷어 냈던 벽과 천장을 다시 세우고, 카메라와 캐릭터 사이를 가리는 가구는 숨긴다(그사이 방이 다시 그려져도 맞게 프레임마다)
+    roomG.children.forEach(o => { if (o.userData.cut) o.visible = true; });
+    const ax = avatar.position.x, az = avatar.position.z;
+    const vx = ax - p.x, vz = az - p.z, vv = vx * vx + vz * vz || 1;
+    itemGroups.forEach((grp, id) => {
+      const it = L.items[id];
+      if (id === s.item || (it && KIND[it.k] && KIND[it.k].flat)) { grp.visible = true; return; }
+      const k = clamp(0, ((grp.position.x - p.x) * vx + (grp.position.z - p.z) * vz) / vv, 0.85);
+      grp.visible = Math.hypot(grp.position.x - (p.x + vx * k), grp.position.z - (p.z + vz * k)) >= 0.8;
+    });
+
+    if (t >= CINE_END) {
+      cine = null;
+      avatar.scale.set(1, 1, 1);
+      hideBlockers();
+      applyView(true);
+      emit('room:cine', false);
+    }
+  }
+  const skipCine = () => { if (cine && !cine.hold) cine.t = Math.max(cine.t, CINE_END); };
+
+  function walk(dt) {
+    const tp = third();
+    let f = -joy.y, r = joy.x;
+    keys.forEach(k => {
+      const m = MOVE[k] || (tp ? ARROW[k] : null);
+      if (m) { f += m[0]; r += m[1]; }
+    });
+    if (!tp) {
+      // 1인칭에서 화살표는 고개를 돌린다
+      const turn = (keys.has('arrowleft') ? 1 : 0) - (keys.has('arrowright') ? 1 : 0);
+      const tilt = (keys.has('arrowup') ? 1 : 0) - (keys.has('arrowdown') ? 1 : 0);
+      if (turn || tilt) {
+        me.yaw += turn * 1.9 * dt;
+        me.pitch = clamp(-1.1, me.pitch + tilt * 1.2 * dt, 1.1);
+        moved = true;
+      }
+    }
+    let vx = 0, vz = 0;
+    const len = Math.hypot(f, r);
+    if (seated) {
+      if (len > 0.05 || me.goal) { seated = false; mySeat = null; emit('room:stand'); } // 걸으려 하면 일어난다
+      else { me.moving = false; return; }
+    }
+    if (len > 0.05) {
+      me.goal = null;
+      if (len > 1) { f /= len; r /= len; }
+      const yaw = tp ? 0 : me.yaw;
+      const sin = Math.sin(yaw), cos = Math.cos(yaw);
+      vx = -sin * f + cos * r;
+      vz = -cos * f - sin * r;
+    } else if (me.goal) {
+      const dx = me.goal.x - me.x, dz = me.goal.z - me.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.08) {
+        const pick = me.goal.pick;
+        me.goal = null;
+        if (pick) gate(pick);
+      } else { vx = dx / dist; vz = dz / dist; }
+    }
+    const sp = Math.hypot(vx, vz);
+    me.moving = sp > 0.05;
+    if (!me.moving) return;
+    const bx = me.x, bz = me.z;
+    const [x0, x1, z0, z1] = bounds();
+    const speed = place === 'town' ? 3 : 2.4;
+    me.x = clamp(x0, me.x + vx * speed * dt, x1);
+    me.z = clamp(z0, me.z + vz * speed * dt, z1);
+    // 네모 안에 들어갔으면 가장 가까운 변으로 밀어낸다. 밀려난 변의 번호를 돌려준다(없으면 -1).
+    const pushOut = ([ox0, ox1, oz0, oz1]) => {
+      if (me.x <= ox0 || me.x >= ox1 || me.z <= oz0 || me.z >= oz1) return -1;
+      const out = [me.x - ox0, ox1 - me.x, me.z - oz0, oz1 - me.z];
+      const side = out.indexOf(Math.min(...out));
+      if (side === 0) me.x = ox0; else if (side === 1) me.x = ox1; else if (side === 2) me.z = oz0; else me.z = oz1;
+      return side;
+    };
+    if (place === 'town') {
+      // 집은 지나갈 수 없다. 정면 가운데(문)로 걸어 들어가면 그 집에 들어간다.
+      houses.forEach(hs => {
+        if (pushOut(hs.box) === 3 && Math.abs(me.x - hs.doorX) < 0.45 && vz < -0.3) gate({ kind: 'house', id: hs.id });
+      });
+    } else {
+      L.obstacles.forEach(o => pushOut(o.rect)); // 가구는 지나갈 수 없다
+      if (tp && !edit && me.x >= x1 - 0.02 && Math.abs(me.z - L.doorZ) < 0.42 && vx > 0.3) gate({ kind: 'door' }); // 오른쪽 벽의 문으로 걸어 나간다
+    }
+    if (me.goal && Math.hypot(me.x - bx, me.z - bz) < 0.0005) { // 막혔다
+      const pick = me.goal.pick;
+      const near2 = Math.hypot(me.goal.x - me.x, me.goal.z - me.z) < 0.6;
+      me.goal = null;
+      if (pick && near2) gate(pick);
+    }
+    let da = Math.atan2(vx, vz) - me.face;
+    da = Math.atan2(Math.sin(da), Math.cos(da));
+    me.face += da * Math.min(1, dt * 12);
+    me.step += dt * 10 * sp;
+    moved = true;
+  }
+
+  /* ---------- 그리기 ---------- */
+
+  function resize() {
+    const w = wrap.clientWidth, h = wrap.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    applyView(false);
+  }
+  new ResizeObserver(resize).observe(wrap);
+
+  let last = performance.now();
+  function frame(now) {
+    const raw = Math.min(0.25, (now - last) / 1000); // 장면은 느린 기기에서도 제 속도로 가게 실제 흐른 시간을 쓴다
+    const dt = Math.min(0.05, raw);
+    last = now;
+    if (L) {
+      if (cine) stepCine(raw); // 책 읽기 장면이 카메라와 캐릭터를 움직인다
+      else if (tween) {
+        tween.t += dt;
+        const k = clamp(0, tween.t / tween.dur, 1);
+        const e = 1 - Math.pow(1 - k, 4);
+        camera.position.lerpVectors(tween.p0, tween.p1, e);
+        camera.quaternion.slerpQuaternions(tween.q0, tween.q1, e);
+        if (k >= 1) { const a = tween.after; tween = null; if (a) a(); }
+      } else if (!focus) {
+        walk(dt);
+        if (third()) {
+          camera.position.lerp(pose3().pos, 1 - Math.exp(-dt * 7));
+          camera.quaternion.copy(q3);
+        } else {
+          camera.position.set(me.x, EYE, me.z);
+          camera.rotation.set(me.pitch, me.yaw, 0);
+        }
+      }
+
+      // 가까이 온 것이 바뀌면 알린다(스페이스 안내)
+      const n = focus || tween || edit || cine ? null : findNear();
+      if ((n && n.kind + n.id) !== (near && near.kind + near.id)) {
+        near = n;
+        emit('room:near', n ? n.label : null);
+      }
+
+      // 캐릭터: 3인칭으로 걸어 다닐 때만 보인다
+      avatar.visible = !!cine || (third() && !focus);
+      const seat = seated && place !== 'town' && !edit ? seatSpot() : null;
+      if (seated && !seat && place !== 'town' && !edit) { seated = false; emit('room:stand'); } // 앉아 있던 소파가 없어졌다
+      if (!cine) {
+        if (seat) {
+          if (yawNow == null) yawNow = seat.face;
+          yawNow += Math.atan2(Math.sin(seat.face - yawNow), Math.cos(seat.face - yawNow)) * Math.min(1, dt * 5);
+          avatar.position.set(seat.x, seat.y + Math.sin(now / 900) * 0.004, seat.z);
+          avatar.rotation.y = yawNow;
+          myBook.hold(now, 0, seat.pose);
+        } else { yawNow = null; avatar.position.set(me.x, 0, me.z); avatar.rotation.y = me.face; }
+      }
+      held.visible = !!cine || !!seat;
+      stepReaders(dt, now);
+      if (mixer) {
+        walkW += ((cine ? cine.walk : me.moving && !tween ? 1 : 0) - walkW) * Math.min(1, dt * 10);
+        sitW = acts.sit ? sitW + ((cine ? cine.sit : seat ? 1 : 0) - sitW) * Math.min(1, dt * (cine ? 16 : 8)) : 0;
+        acts.walk.setEffectiveWeight(walkW * (1 - sitW));
+        acts.idle.setEffectiveWeight((1 - walkW) * (1 - sitW));
+        if (acts.sit) acts.sit.setEffectiveWeight(sitW);
+        mixer.update(dt);
+      } else if (chibi) {
+        const limbs = chibi.userData.limbs;
+        const sw = me.moving && !tween ? Math.sin(me.step) * 0.7 : 0;
+        const ease = Math.min(1, dt * 14);
+        limbs.legL.rotation.x += (sw - limbs.legL.rotation.x) * ease;
+        limbs.legR.rotation.x += (-sw - limbs.legR.rotation.x) * ease;
+        limbs.armL.rotation.x += (-sw * 0.8 - limbs.armL.rotation.x) * ease;
+        limbs.armR.rotation.x += (sw * 0.8 - limbs.armR.rotation.x) * ease;
+      }
+
+      // 시계가 넘어가면 빛도 따라간다(10초마다 본다)
+      lightTick += dt;
+      if (lightTick > 10) { lightTick = 0; if (lightNow() !== lightKey) applyLight(); }
+
+      if (clock) {
+        const d = new Date();
+        const min = d.getMinutes() + d.getSeconds() / 60;
+        clock.m.rotation.z = -(min / 60) * Math.PI * 2;
+        clock.h.rotation.z = -((d.getHours() % 12 + min / 60) / 12) * Math.PI * 2;
+      }
+
+      bookMeshes.forEach(m => {
+        const u = m.userData;
+        const want = m === hovered ? 0.05 : 0;
+        if (u.anim) {
+          u.anim.t += dt;
+          const k = clamp(0, u.anim.t / 0.6, 1);
+          m.position[u.axis] = u.base + u.anim.from * Math.pow(1 - k, 3);
+          if (k >= 1) delete u.anim;
+        } else if (Math.abs(u.off - want) > 0.0004) {
+          u.off += (want - u.off) * Math.min(1, dt * 14);
+          m.position.z = u.z0 + u.off;
+        }
+      });
+      if (moved && !hintGone) { hintGone = true; document.getElementById('walk-hint').classList.add('is-gone'); }
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- app.js가 부르는 것 ---------- */
+
+  let token = 0;
+  async function sync(fresh) {
+    const my = ++token;
+    const st = B.state;
+    await ensureFonts(st.books.map(b => b.title).join('') + st.cases.map(c => c.name).join('') + '0123456789/+ 책장하나더놓기꽉참밖으로');
+    if (!modelsDone) await Promise.race([modelsReady, new Promise(r => setTimeout(r, 3000))]); // 모델을 잠깐 기다린다
+    // 이 방에 놓인 가구 종류의 모델을 먼저 불러온다(바닥에서 차지하는 크기를 알아야 자리를 잡는다)
+    await ensureKinds(st.room.furnished ? Object.values(st.room.items || {}).map(it => it.k) : Object.values(BASE));
+    if (my !== token || place === 'town') return; // 마을에 있는 동안은 집 안을 그리지 않는다
+    const first = !L;
+    L = layout();
+    const roomKey = `${L.W}|${L.D}|${st.room.paint}`;
+    if (roomKey !== lastRoom) { lastRoom = roomKey; buildRoom(); }
+    buildFurniture(fresh || new Map());
+    buildReaders();
+    if (lightNow() !== lightKey) applyLight();
+    if (spawn) { // 문 안쪽에 서서 방 안을 본다
+      spawn = false;
+      me.x = L.W / 2 - 1.5; me.z = L.doorZ; me.face = -Math.PI / 2; me.yaw = Math.PI / 2; me.pitch = -0.07; me.goal = null;
+    }
+    if (first) resize();
+    if (focus) {
+      const p = poseFor(focus);
+      if (!p) setFocus(null);
+      else if (!tween) flyTo(p.pos, quatLook(p.pos, p.look));
+    } else {
+      me.x = clamp(-L.W / 2 + 0.4, me.x, L.W / 2 - 0.4);
+      if (third() && !tween) applyView(false); // 방 크기가 바뀌었으면 한 화면에 다시 맞춘다
+    }
+    canvas.dataset.ready = '1';
+  }
+
+  function resetHint() {
+    moved = false;
+    hintGone = false;
+    document.getElementById('walk-hint').classList.remove('is-gone');
+  }
+
+  window.Room3D = {
+    sync,
+    focus: id => { if (L) setFocus(id || null); },
+    setView,
+    get view() { return view; },
+    get place() { return place; },
+    setAvatar,
+    // 책 읽기: 가장 가까운 빈 소파에 가서 앉는다. 걷거나 밖으로 나가면 일어난다. 앉았으면 true.
+    // opts.color: 든 책의 색, opts.show: 앉는 장면을 보여 준다
+    read: (on, opts) => {
+      seated = false;
+      if (!on || place === 'town' || edit || !L) return false;
+      const taken = new Set(npcs.map(n => n.seat));
+      const free = seatList().filter(s => !taken.has(s.id));
+      if (!free.length) { mySeat = null; return false; } // 앉을 소파가 없다
+      const far = s => Math.hypot(s.x - me.x, s.z - me.z);
+      // 새로 읽기 시작하면 가장 가까운 빈자리, 잠깐 멈췄다 이어 읽으면 앉아 있던 자리
+      const s = (!(opts && opts.show) && free.find(x => x.id === mySeat)) || free.reduce((a, b) => (far(a) <= far(b) ? a : b));
+      mySeat = s.id;
+      seated = true;
+      if (focus) setFocus(null);
+      me.goal = null;
+      me.x = s.x; me.z = s.z; me.face = s.face;
+      if (opts && opts.color) myBook.mat.color.set(opts.color);
+      if (opts && opts.show) startCine();
+      return true;
+    },
+    get seats() { return seatList().length; },
+    get seated() { return seated; },
+    act,
+    edit: setEdit,
+    rotate: rotatePicked,
+    addItem,
+    removePicked,
+    // 새 책장이 놓일 빈자리, 그리고 지금 책장들이 서 있는 자리
+    // (방금 옮긴 가구까지 반영되도록 그때그때 다시 잰다)
+    moreSpot: () => (L ? { ...layout().more } : null),
+    spots: () => (L ? Object.fromEntries(layout().cases.map(c => [c.id, { ...c.at }])) : {}),
+    // 지금 방에 놓인 가구(종류와 자리). 처음 배치를 저장으로 옮길 때 쓴다.
+    items: () => (L ? Object.fromEntries(Object.entries(L.items).map(([id, it]) => [id, { k: it.k, x: it.x, z: it.z, r: it.r }])) : {}),
+    zoom: () => setZoom(fz.zoom > 1.01 ? 1 : 2.4, true),
+    // 문 밖 마을로 나간다. from: 방금 나온 집
+    town: async from => {
+      await ensureFonts(B.houses.map(h => h.name).join('') + '내 집나만 보기광장 게시판글과 댓글이 올라올 자리');
+      await ensureKinds(['benchCushion']);
+      if (focus) { focus = null; emit('room:focus', null); }
+      place = 'town';
+      seated = false;
+      tween = null;
+      if (edit) { edit = false; picked = null; marker.visible = false; emit('room:edit', { on: false }); }
+      buildTown();
+      townSun();
+      applyLight();
+      roomG.visible = furnG.visible = false;
+      townG.visible = true;
+      const hs = houses.find(h => h.id === from) || houses[0];
+      me.x = hs.doorX; me.z = hs.doorZ + 1.1; me.face = 0; me.goal = null;
+      gateAt = performance.now();
+      resetHint();
+      applyView(false);
+    },
+    // 집 안으로 들어선다(내 집이든 남의 집이든). 이어서 sync가 그 집을 그린다.
+    enter: () => {
+      place = 'in';
+      seated = false;
+      tween = null;
+      townG.visible = false;
+      roomG.visible = furnG.visible = true;
+      lastRoom = ''; // 빛과 벽을 다시 맞춘다
+      spawn = true;
+      if (edit) { edit = false; picked = null; marker.visible = false; emit('room:edit', { on: false }); }
+      gateAt = performance.now();
+      if (focus) { focus = null; emit('room:focus', null); }
+      resetHint();
+      if (L) applyView(false);
+    },
+    // 확인용: 지금 무엇이 그려져 있는지
+    // 살펴보기용: 책 읽기 장면을 그 시각에 멈춰 세운다(음수면 풀어 준다)
+    cineAt: t => { if (t < 0) { if (cine) { cine.hold = false; cine.t = 9; } return; } if (!cine) startCine(); if (cine) { cine.t = t; cine.hold = true; } },
+    peek: () => ({ books: bookMeshes.size, picks: picks.length, focus, view, place, houses: houses.length, W: L && L.W, me: [+me.x.toFixed(2), +me.z.toFixed(2)], cam: camera.position.toArray().map(v => +v.toFixed(2)) }),
+  };
+
+  modelsReady.then(() => {
+    modelsDone = true;
+    if (!L) return; // 아직 첫 그림 전이면 sync가 알아서 모델로 그린다
+    lastRoom = '';
+    if (place === 'town') buildTown();
+    else sync(new Map());
+  });
+  setAvatar(B.avatar);
+  sync(new Map());
+  requestAnimationFrame(frame);
+  emit('room:view', view);
+}
