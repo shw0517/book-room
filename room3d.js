@@ -694,6 +694,10 @@ function start() {
     lantern: new THREE.MeshStandardMaterial({ color: '#fff1cf', emissive: '#ffd58a', emissiveIntensity: 0.6, roughness: 0.6 }),
   };
   const roomH = () => (B.theme === 'library' ? LIB.H : B.theme === 'publib' ? PUB.H : ROOM_H);
+  // 내 집 2층 다락(테마 'attic'): 옆벽은 무릎 높이까지, 그 위는 지붕 비탈, 가운데 용마루. 뒤와 앞은 뾰족한 박공벽
+  const ATTIC = { knee: 1.4, ridge: 3.2 };
+  const atticRoof = new THREE.MeshStandardMaterial({ color: '#d8bf98', roughness: 0.9 });
+  const atticBeam = new THREE.MeshStandardMaterial({ color: '#8a6142', roughness: 0.8 });
   // 마을 도서관(예시 집 테마 'publib'): 밝은 공공 도서관. 줄지어 선 양면 서가와 분류 표지, 의자 딸린 열람 탁자, 천장 조명, 큰 창
   const PUB = {
     H: 3.4, stacks: [-4.3, -2.7, -1.1, 0.5, 2.1], stackZ: [-4.15, -1.0], stackH: 2.0,
@@ -1598,10 +1602,10 @@ function start() {
     waterAnims.length = 0;
     const p = B.PAINTS.find(p => p.id === B.state.room.paint) || B.PAINTS[0];
     const W = L.W, D = L.D, H = roomH();
-    const lib = B.theme === 'library', park = B.theme === 'park', pub = B.theme === 'publib';
+    const lib = B.theme === 'library', park = B.theme === 'park', pub = B.theme === 'publib', attic = B.theme === 'attic';
 
     M.wall.color.set(lib ? LIB.wall : pub ? pubStyle().wall : p.wall);
-    M.floor.color.set(lib ? LIB.floor : pub ? pubStyle().floor : '#ffffff');
+    M.floor.color.set(lib ? LIB.floor : pub ? pubStyle().floor : attic ? '#e6c9a0' : '#ffffff');
     M.ceil.color.set(lib ? LIB.ceil : '#f4f1eb');
     M.wood.color.set(lib ? '#8a6448' : '#ffffff');
     M.woodDark.color.set(lib ? '#7a5a44' : '#ffffff');
@@ -1618,6 +1622,47 @@ function start() {
     const right = plane(D, H, M.wall); right.position.set(W / 2, H / 2, 0); right.rotation.y = -Math.PI / 2;
     ceil.userData.cut = front.userData.cut = true; // 3인칭에서는 천장과 앞 벽을 걷어 낸다
     if (park) roomG.add(floor); // 공원은 벽과 천장 대신 생울타리
+    else if (attic) { // 다락: 무릎벽, 박공벽, 지붕 비탈(비탈과 서까래는 3인칭에서 천장처럼 걷어 낸다)
+      const K = ATTIC.knee, R = ATTIC.ridge, V = (x, y) => new THREE.Vector2(x, y);
+      const gable = (z, ry) => {
+        const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([V(-W / 2, 0), V(W / 2, 0), V(W / 2, K), V(0, R), V(-W / 2, K)])), M.wall);
+        m.position.z = z; m.rotation.y = ry; m.receiveShadow = true;
+        return m;
+      };
+      const gb = gable(-D / 2, 0), gf = gable(D / 2, Math.PI);
+      gf.userData.cut = true;
+      const kl = plane(D, K, M.wall); kl.position.set(-W / 2, K / 2, 0); kl.rotation.y = Math.PI / 2;
+      const kr = plane(D, K, M.wall); kr.position.set(W / 2, K / 2, 0); kr.rotation.y = -Math.PI / 2;
+      roomG.add(floor, gb, gf, kl, kr);
+      const sl = Math.hypot(W / 2, R - K), ang = Math.atan2(R - K, W / 2);
+      [-1, 1].forEach(sx => {
+        const g = new THREE.Group(); // 비탈 하나: 판, 서까래, 하늘 창
+        g.position.set(sx * W / 4, (K + R) / 2, 0);
+        g.rotation.z = -sx * ang;
+        const roof = plane(sl, D, atticRoof); roof.rotation.x = Math.PI / 2; // 아래(방 안)를 본다
+        g.add(roof);
+        for (let z = -D / 2 + 0.5; z < D / 2; z += 1.0) g.add(box(sl, 0.09, 0.08, atticBeam, 0, -0.05, z, false));
+        const sky = plane(0.7, 0.9, M.pane); sky.rotation.x = Math.PI / 2; sky.position.set(0.1, -0.01, sx < 0 ? -0.9 : 1.0);
+        g.add(sky, box(0.8, 0.04, 0.06, atticBeam, 0.1, -0.03, sky.position.z - 0.48, false), box(0.8, 0.04, 0.06, atticBeam, 0.1, -0.03, sky.position.z + 0.48, false));
+        g.userData.cut = true; g.userData.noRay = true;
+        roomG.add(g);
+      });
+      const ridge = box(0.14, 0.14, D, atticBeam, 0, R - 0.07, 0, false);
+      ridge.userData.cut = true; ridge.userData.noRay = true;
+      roomG.add(ridge);
+      // 박공벽의 둥근 창
+      const rw = new THREE.Mesh(new THREE.CircleGeometry(0.36, 40), M.pane);
+      rw.position.set(0, 2.35, -D / 2 + 0.006);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.035, 8, 40), M.white);
+      rim.position.set(0, 2.35, -D / 2 + 0.02);
+      roomG.add(rw, rim, box(0.72, 0.03, 0.03, M.white, 0, 2.35, -D / 2 + 0.02, false), box(0.03, 0.72, 0.03, M.white, 0, 2.35, -D / 2 + 0.02, false));
+      // 용마루에서 내려온 매단 등
+      const shadeG = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.18, 24, 1, true), M.shade);
+      shadeG.position.set(0, 2.5, 0.4);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), M.bulb);
+      bulb.position.set(0, 2.44, 0.4);
+      roomG.add(box(0.012, R - 2.59, 0.012, M.metal, 0, (R + 2.59) / 2, 0.4, false), shadeG, bulb);
+    }
     else if (pub && pubKey() === 'view') { // 도서관 5층: 왼쪽과 뒤는 유리벽(엘리베이터 자리만 벽)
       const liftWall = plane(W / 2 - 3.3, H, M.wall);
       liftWall.position.set((W / 2 + 3.3) / 2, H / 2, -D / 2);
@@ -1637,7 +1682,7 @@ function start() {
       box(bt, bh, D, trimMat, W / 2 - bt / 2, bh / 2, 0, false));
 
     // 왼쪽 벽의 창(끝판왕 서재는 벽난로 자리라 없다)
-    if (!lib && !park && !pub) {
+    if (!lib && !park && !pub && !attic) {
     const wx = -W / 2 + 0.006, wy = 1.55, wz = 0.3, ww = 1.5, wh = 1.25, f = 0.06;
     const pane = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), M.pane);
     pane.position.set(wx, wy, wz);
@@ -1655,27 +1700,45 @@ function start() {
     const lampDisk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.05, 32), M.ceilLamp);
     lampDisk.position.set(0, H - 0.025, 0);
     lampDisk.userData.cut = true;
-    if (!lib && !park && !pub) roomG.add(lampDisk);
-    ceilLight.position.set(0, H - 0.2, 0);
+    if (!lib && !park && !pub && !attic) roomG.add(lampDisk);
+    ceilLight.position.set(0, attic ? 2.4 : H - 0.2, attic ? 0.4 : 0);
 
     // 오른쪽 벽의 문. 걸어가거나 누르면 밖(마을)으로 나간다.
     const dz = L.doorZ, dxw = W / 2;
-    const door = box(0.05, 2.02, 0.86, M.wood, dxw - 0.03, 1.01, dz, false);
+    const dh = attic ? 1.22 : 2.02; // 다락은 무릎벽(1.4m)에 낸 작은 문
+    const door = box(0.05, dh, 0.86, M.wood, dxw - 0.03, dh / 2, dz, false);
     door.userData.kind = 'door';
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.032, 20, 14), M.metal);
-    knob.position.set(dxw - 0.08, 1.0, dz - 0.33);
-    const upstairs = B.floor && B.floor.n > 1; // 도서관 위층: 문 대신 계단(밖으로는 1층에서만)
+    knob.position.set(dxw - 0.08, attic ? 0.62 : 1.0, dz - 0.33);
+    const upstairs = (B.floor && B.floor.n > 1) || attic; // 도서관 위층과 다락: 문 대신 계단(밖으로는 1층에서만)
     const doorSign = sign([[upstairs ? '계단' : '밖으로', 700, INK]], 0.3, 0.085);
     doorSign.castShadow = false;
     doorSign.rotation.y = -Math.PI / 2;
-    doorSign.position.set(dxw - 0.058, 1.6, dz);
+    doorSign.position.set(dxw - 0.058, attic ? 1.0 : 1.6, dz);
     doorSign.userData.kind = 'door';
     roomG.add(door, knob, doorSign,
-      box(0.07, 2.1, 0.07, trimMat, dxw - 0.035, 1.05, dz - 0.465, false),
-      box(0.07, 2.1, 0.07, trimMat, dxw - 0.035, 1.05, dz + 0.465, false),
-      box(0.07, 0.08, 1.0, trimMat, dxw - 0.035, 2.09, dz, false),
+      box(0.07, dh + 0.08, 0.07, trimMat, dxw - 0.035, (dh + 0.08) / 2, dz - 0.465, false),
+      box(0.07, dh + 0.08, 0.07, trimMat, dxw - 0.035, (dh + 0.08) / 2, dz + 0.465, false),
+      box(0.07, 0.08, 1.0, trimMat, dxw - 0.035, dh + 0.07, dz, false),
       box(0.55, 0.012, 0.8, M.rugEdge, dxw - 0.5, 0.006, dz, false));
     roomPicks = [door, doorSign];
+    // 내 방 왼쪽 벽 안쪽의 계단 문: 2층 다락(책이 모이면 열린다)
+    const at = !lib && !park && !pub && !attic ? B.attic : null;
+    if (at) {
+      const az = -D / 2 + 1.25, ax = -W / 2;
+      const d2 = box(0.05, 2.02, 0.86, M.wood, ax + 0.03, 1.01, az, false);
+      const k2 = new THREE.Mesh(new THREE.SphereGeometry(0.032, 20, 14), M.metal);
+      k2.position.set(ax + 0.08, 1.0, az + 0.33);
+      const s2 = sign([[at.open ? '2층 다락' : `2층 · ${at.need}권`, 700, at.open ? INK : '#7d766a']], 0.36, 0.085);
+      s2.castShadow = false;
+      s2.rotation.y = Math.PI / 2;
+      s2.position.set(ax + 0.058, 1.6, az);
+      [d2, s2].forEach(m => { m.userData.kind = 'attic'; roomPicks.push(m); });
+      roomG.add(d2, k2, s2,
+        box(0.07, 2.1, 0.07, trimMat, ax + 0.035, 1.05, az - 0.465, false),
+        box(0.07, 2.1, 0.07, trimMat, ax + 0.035, 1.05, az + 0.465, false),
+        box(0.07, 0.08, 1.0, trimMat, ax + 0.035, 2.09, az, false));
+    }
 
     if (lib) buildLibrary(W, D, H);
     if (park) buildPark(W, D);
@@ -2849,9 +2912,11 @@ function start() {
       const front = (at, out) => { const { n } = axes(at); return [at.x + n.x * out, at.z + n.z * out]; };
       L.cases.forEach(c => { const [x, z] = front(c.at, C.depth / 2 + 0.5); see('case', c.id, x, z, 1.15, `${c.name} 보기`); });
       if (B.theme === 'publib') see('lift', 'lift', PUB.lift, -L.D / 2 + 0.85, 1.1, '엘리베이터 타기');
+      const at = B.theme ? null : B.attic;
+      if (at) see('attic', 'attic', -L.W / 2 + 0.6, -L.D / 2 + 1.25, 1.0, at.open ? '2층 다락으로' : `2층 다락(${at.need}권에 열림)`);
       const [dx, dz] = front(L.items.desk, DESK.d / 2 + 0.5);
       see('desk', 'desk', dx, dz, 1.25, '책상 보기');
-      see('door', 'door', L.W / 2 - 0.4, L.doorZ, 1.25, B.floor && B.floor.n > 1 ? '계단으로 1층에' : '밖으로 나가기');
+      see('door', 'door', L.W / 2 - 0.4, L.doorZ, 1.25, (B.floor && B.floor.n > 1) || B.theme === 'attic' ? '계단으로 1층에' : '밖으로 나가기');
       // 빈 소파(내 집이면 책상 의자도) 앞에 서면 책 읽기
       const taken = new Set(npcs.map(n => n.seat));
       seatList().forEach(s => { if (!taken.has(s.id)) see('seat', s.id, s.x + s.ent.x * 0.55, s.z + s.ent.z * 0.55, 0.85, '책 읽기'); });
@@ -2872,6 +2937,7 @@ function start() {
     else if (near.kind === 'board') emit('room:pick', { kind: 'board' });
     else if (near.kind === 'seat') emit('room:pick', { kind: 'read' }); // 가장 가까운 빈자리, 곧 이 자리에 앉는다
     else if (near.kind === 'lift') emit('room:pick', { kind: 'lift' });
+    else if (near.kind === 'attic') emit('room:pick', { kind: 'attic' });
     else if (near.kind === 'up') goRoute([...upRoute(libDeck()), { x: libDeck().S.x0 - 0.7, z: (libDeck().back[2] + libDeck().back[3]) / 2, raw: true }]);
     else if (near.kind === 'down') goRoute(downRoute(libDeck()));
     else gate({ kind: 'door' });
@@ -3195,6 +3261,7 @@ function start() {
     else if (u.kind === 'desk') { if (focus !== 'desk') setFocus('desk'); }
     else if (u.kind === 'crt') emit('room:pick', { kind: 'search' }); // 책상의 옛날 모니터: 찾기 창
     else if (u.kind === 'lift') emit('room:pick', { kind: 'lift' }); // 도서관 엘리베이터
+    else if (u.kind === 'attic') emit('room:pick', { kind: 'attic' }); // 내 방의 계단 문(2층 다락)
     else if (u.kind === 'cal' || u.kind === 'wishpile') emit('room:pick', { kind: 'log' }); // 탁상 달력, 읽고 싶은 책 더미: 기록 창
   }
 
@@ -4023,7 +4090,7 @@ function start() {
     if (my !== token || place === 'town') return; // 마을에 있는 동안은 집 안을 그리지 않는다
     const first = !L;
     L = layout();
-    const roomKey = `${L.W}|${L.D}|${st.room.paint}|${B.theme || ''}`;
+    const roomKey = `${L.W}|${L.D}|${st.room.paint}|${B.theme || ''}|${B.attic ? +B.attic.open : '-'}`;
     if (roomKey !== lastRoom) { lastRoom = roomKey; buildRoom(); }
     buildFurniture(fresh || new Map());
     buildReaders();

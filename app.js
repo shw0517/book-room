@@ -320,6 +320,7 @@
     timer: null, // 지금 재는 중인 읽는 시간
     guide: null, // 처음 안내: null(아직 첫 책 전), GUIDE_STEPS 중 하나, 'done'
     opened: false, // 문 밖 마을과 가구 상점이 열렸나(UNLOCK)
+    attic: false,  // 2층 다락이 열렸다고 알려 줬나(ATTIC_AT)
     goal: 0,       // 올해 목표 권수(0이면 안 정함)
     wish: [],      // 읽고 싶은 책(아직 안 읽음. 책장이 아니라 책상 옆 더미에)
   });
@@ -327,6 +328,7 @@
   const GUIDE_STEPS = ['walk', 'decor', 'read'];
   // 예시 말고 내 책을 이만큼 꽂으면 문 밖 마을(같이 읽기)과 가구 상점이 열린다. 그 전에는 숨겨 둔다.
   const UNLOCK = 3;
+  const ATTIC_AT = 20; // 내 책이 이만큼 모이면 2층 다락이 열린다(층집인데 1층만 쓰던 것)
 
   function normalize(d) {
     const s = fresh();
@@ -420,6 +422,7 @@
       added: /^\d{4}-\d{2}-\d{2}$/.test(w.added) ? w.added : today(),
     }));
     s.opened = d.opened === true || s.books.filter(b => !b.sample).length >= UNLOCK || (d.guide === undefined && s.books.length > 0);
+    s.attic = d.attic === true;
     if (d.days && typeof d.days === 'object') {
       Object.entries(d.days).slice(-800).forEach(([k, v]) => {
         if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(+v) && +v > 0) s.days[k] = Math.round(+v);
@@ -560,8 +563,15 @@
     $('#count-streak').textContent = streak ? ` · ${streak}일째` : '';
     document.documentElement.classList.toggle('is-visit', !!visiting);
     if (!home.opened && !visiting && home.books.filter(b => !b.sample).length >= UNLOCK) unlock();
+    if (!home.attic && !visiting && myBooks() >= ATTIC_AT) { // 내 책이 ATTIC_AT권: 2층 다락이 열린다
+      home.attic = true;
+      saveHome();
+      setTimeout(() => slip({ text: `책이 ${ATTIC_AT}권 모였어. 2층 다락이 열렸어. 방 왼쪽 벽의 계단 문으로 올라가 봐.`, act: { label: '올라가기', run: goAttic } }), 4400);
+    }
     document.documentElement.classList.toggle('is-locked', !isOpen());
     $('#visit').hidden = !visiting || inTown;
+    $('#visit-text').textContent = visiting && visiting.mine ? '내 집 2층 다락이야. 별 다섯 개를 준 책이 모여 있어. 꾸미기와 책 고치기는 1층에서 해.' : '남의 집을 구경하는 중이야. 고칠 수는 없어. 예시 이웃이야.';
+    $('#visit-home').textContent = visiting && visiting.mine ? '1층으로' : '내 집으로';
     const pages = state.books.reduce((s, b) => s + (b.reading ? 0 : b.pages || 0), 0);
     $('#count-pages').textContent = pages ? ` · ${num(pages)}쪽` : '';
 
@@ -704,10 +714,12 @@
     else if (e.detail.kind === 'more') addCase();
     else if (e.detail.kind === 'door') {
       if (state.floor && state.floor.n > 1) { goFloor(1); return; } // 도서관 위층의 문은 계단: 1층으로 내려간다(밖으로는 1층에서만)
+      if (state.attic) { enterHouse(home, null); slip({ text: '1층으로 내려왔어.' }); return; } // 다락의 문은 계단
       if (isOpen()) goTown(); else lockedDoor();
     }
     else if (e.detail.kind === 'search') openSrch();
     else if (e.detail.kind === 'lift') openLift();
+    else if (e.detail.kind === 'attic') goAttic(); // 내 방 왼쪽 벽의 계단 문
     else if (e.detail.kind === 'log') ACTS.log(); // 책상의 탁상 달력, 읽고 싶은 책 더미
     else if (e.detail.kind === 'read') { // 소파 앞의 "책 읽기": 멈춰 둔 책이 있으면 이어 읽고, 없으면 고르는 창
       const t = home.timer;
@@ -1538,6 +1550,39 @@
     slip({ text: `띵. ${f.name}${batchim ? '이야' : '야'}.` });
   }
 
+  // 내 집 2층 다락(작은 방 7x6m, 지붕 아래). 별 다섯 개를 준 내 책이 책장에 모여 있고, 안락의자 둘에서 읽는다.
+  // 꾸미기는 아직 1층에서만 한다(다락은 정해 둔 가구)
+  const ATTIC_ITEMS = {
+    desk: { k: 'desk', x: 1.25, z: -2.63, r: 0 },
+    rugA: { k: 'rugRound', x: -1.5, z: 0.9, r: 0 },
+    seatA: { k: 'loungeChair', x: -2.75, z: 0.35, r: 1 }, seatB: { k: 'loungeChair', x: -2.75, z: 1.85, r: 1 },
+    sideA: { k: 'sideTable', x: -2.95, z: 1.1, r: 1 },
+    lampA: { k: 'lampRoundFloor', x: -2.0, z: -0.65, r: 0 },
+    plantA: { k: 'pottedPlant', x: 2.9, z: -2.55, r: 0 },
+    plantB: { k: 'plantSmall2', x: -0.2, z: -2.75, r: 0 },
+  };
+  function atticOf() {
+    const five = home.books.filter(b => b.rating === 5 && !b.sample && !b.reading).sort((a, b) => (b.read || '').localeCompare(a.read || ''));
+    const h = normalize({
+      room: { name: '내 다락', paint: home.room.paint, open: false, light: home.room.light, avatar: home.room.avatar, items: ATTIC_ITEMS, furnished: true, size: 's' },
+      cases: [{ id: 'c1', name: '별 다섯 개', sort: 'read', at: { x: -1.7, z: -2.855, r: 0 } }],
+      books: five.slice(0, CAP).map((b, i) => ({ ...b, where: 'c1', pos: i })), seq: home.seq,
+    });
+    h.readers = [];
+    h.theme = 'attic';
+    h.floor = null;
+    h.attic = true;
+    return h;
+  }
+  function goAttic() {
+    if (visiting || inTown) return;
+    const n = myBooks();
+    if (n < ATTIC_AT) { slip({ text: `계단 위는 2층 다락이야. 책을 ${ATTIC_AT}권 꽂으면 열려. 지금 ${n}권.` }); return; }
+    const up = atticOf(), five = up.books.length;
+    enterHouse(up, { id: 'me-2', name: '내 다락', base: 'me', mine: true });
+    slip({ text: five ? `다락에 올라왔어. 별 다섯 개를 준 책 ${num(five)}권이 책장에 모여 있어.` : '다락에 올라왔어. 별 다섯 개를 준 책이 여기 책장에 모여. 아직 한 권도 없어.' });
+  }
+
   function visit(id) {
     const n = NEIGHBORS.find(n => n.id === id);
     if (!n) return;
@@ -2202,7 +2247,7 @@
     const d = t.dataset;
     if (d.close != null) t.closest('dialog').close();
     else if (d.act) {
-      if (visiting && EDITS.has(d.act)) { slip({ text: '남의 집에서는 구경만 할 수 있어.' }); return; }
+      if (visiting && EDITS.has(d.act)) { slip({ text: visiting.mine ? '다락은 아직 꾸밀 수 없어. 1층에서 해 줘.' : '남의 집에서는 구경만 할 수 있어.' }); return; }
       if (ACTS[d.act]) ACTS[d.act]();
       // 안내가 가리키던 버튼을 직접 눌렀으면 다음으로
       const g = guideNow();
@@ -2336,6 +2381,8 @@
     get floor() { return state.floor || null; },
     // 내 방의 올해 목표: 남은 칸을 비워 둘 책장(다음 책이 들어갈 곳)
     get goal() { if (visiting || inTown) return null; const g = goalNow(); return g && g.left ? { ...g, caseId: firstFree() } : null; },
+    // 내 방 왼쪽 벽 계단 문(2층 다락): 열렸나, 몇 권에 열리나. 내 방이 아니면 null
+    get attic() { return visiting || inTown || state.theme ? null : { open: myBooks() >= ATTIC_AT, need: ATTIC_AT }; },
     // 내가 읽은 시간 모두(초). 마을의 내 집 앞 나무가 이만큼 자란다
     get totalSec() { return home.books.reduce((a, b) => a + (b.sec || 0), 0); },
     // 내 방 책상 옆 읽고 싶은 책 더미(내 방만)
