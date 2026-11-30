@@ -2162,6 +2162,14 @@ function start() {
       const ahead = dx * n.x + dz * n.z, side = dx * tng.x + dz * tng.z;
       grp.visible = !(ahead > 0.15 && ahead < 5.5 && Math.abs(side) < 1.4);
     });
+    // 앞에 앉아 읽는 사람도 숨긴다(남의 집 책상을 볼 때 책상 의자의 집주인 머리가 가리던 것)
+    npcs.forEach(p => {
+      if (!a) { p.g.visible = true; return; }
+      const { n, tng } = axes(a);
+      const dx = p.g.position.x - a.x, dz = p.g.position.z - a.z;
+      const ahead = dx * n.x + dz * n.z, side = dx * tng.x + dz * tng.z;
+      p.g.visible = !(ahead > -0.2 && ahead < 5.5 && Math.abs(side) < 1.4);
+    });
   }
 
   /* ---------- 캐릭터(3인칭에서 보이는 나) ---------- */
